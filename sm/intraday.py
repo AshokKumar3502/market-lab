@@ -1,0 +1,83 @@
+"""Intraday watchlist: the F&O stocks whose move today meets fixed, visible rules, long and short side, with a
+stop at the 30-minute swing and a 2R target. Built from the Smart Money snapshot (feed.snapshot()).
+Rules, not advice: they are not backtested, and nothing here knows your capital or risk.
+    python -m sm.intraday     # self-check"""
+
+RULES = {
+    "long": ["up from the open by at least 0.5x its normal daily range", "latest structure break is bullish",
+             "its sector is up today", "stop (30-minute swing low) 0.3% to 2% below the price"],
+    "short": ["down from the open by at least 0.5x its normal daily range", "latest structure break is bearish",
+              "its sector is down today", "stop (30-minute swing high) 0.3% to 2% above the price"],
+    "rank": "strongest move first (displacement), +0.5 when beyond yesterday's high / low; at most 2 per sector, 5 per side",
+}
+# a stop nearer than 0.3% is inside normal tick-to-tick noise; farther than 2% is too much for a day trade
+MIN_DISP, MIN_RISK_PCT, MAX_RISK_PCT, PER_SIDE, PER_SECTOR, SWING_BARS = 0.5, 0.3, 2.0, 5, 2, 6
+
+
+def _pick(r, side, sector_pct):
+    """One stock's setup on one side, or None. r is a feed.snapshot() stock row."""
+    bars, ltp, disp = r.get("bars") or [], r.get("ltp"), r.get("disp") or 0
+    struct = ((r.get("read") or {}).get("struct") or {})
+    sgn = 1 if side == "long" else -1
+    if len(bars) < 3 or not ltp or sgn * disp < MIN_DISP or struct.get("dir") != ("bull" if side == "long" else "bear"):
+        return None
+    if sgn * sector_pct.get(r["sector"], 0) <= 0:
+        return None
+    swing = bars[-SWING_BARS:]
+    stop = min(b[2] for b in swing) if side == "long" else max(b[1] for b in swing)
+    risk = sgn * (ltp - stop)
+    if not MIN_RISK_PCT <= risk / ltp * 100 <= MAX_RISK_PCT:
+        return None
+    beyond = (r.get("pdh") and ltp > r["pdh"]) if side == "long" else (r.get("pdl") and ltp < r["pdl"])
+    why = [f"{abs(disp):.1f}x normal range from open", f"{struct.get('type')} {struct.get('dir')} {struct.get('time') or ''}".strip(),
+           f"sector {sector_pct[r['sector']]:+.2f}%"] + (["above yesterday's high" if side == "long" else "below yesterday's low"] if beyond else [])
+    return {"sym": r["sym"], "name": r.get("name"), "sector": r["sector"], "ltp": ltp, "pct": r.get("pct"), "from_open": r.get("from_open"),
+            "disp": disp, "entry": ltp, "stop": round(stop, 2), "target": round(ltp + sgn * 2 * risk, 2),
+            "risk_pct": round(risk / ltp * 100, 2), "score": round(abs(disp) + (0.5 if beyond else 0), 2), "why": why}
+
+
+def build(snap, minute=None):
+    """The watchlist from a feed.snapshot(). minute = minutes since 09:15 IST (None: take it from the clock)."""
+    if minute is None:
+        from . import market as M
+        minute = M.minute_now()
+    sector_pct = {s["name"]: s["pct"] for s in snap.get("sectors", [])}
+    out = {"time": snap.get("time"), "market": snap.get("market"), "rules": RULES, "long": [], "short": []}
+    nifty = (snap.get("indices") or {}).get("NIFTY") or {}
+    out["nifty"] = {"pct": nifty.get("pct"), "from_open": nifty.get("from_open"),
+                    "struct": ((nifty.get("read") or {}).get("struct") or {}).get("dir")}
+    if snap.get("market") == "open" and minute < 15:
+        out["note"] = "The list forms after 09:30 IST, once the first 15 minutes have traded."
+        return out
+    for side in ("long", "short"):
+        picks = sorted(filter(None, (_pick(r, side, sector_pct) for r in snap.get("stocks", []))), key=lambda p: -p["score"])
+        per = {}
+        for p in picks:
+            if per.get(p["sector"], 0) < PER_SECTOR and len(out[side]) < PER_SIDE:
+                out[side].append(p)
+                per[p["sector"]] = per.get(p["sector"], 0) + 1
+    if snap.get("market") != "open":
+        out["note"] = "Market closed: this is the list as the last session ended, for review, not for trading now."
+    elif minute >= 345:
+        out["note"] = "After 15:00 IST: too late for new intraday trades (Zerodha squares off MIS from 15:12 / 15:25)."
+    return out
+
+
+if __name__ == "__main__":
+    up = [[101.6, 102, 101.5, 101.9], [101.9, 102.5, 101.8, 102.4], [102.4, 103, 102.0, 102.8]]
+    row = lambda sym, sec, disp, d, bars, ltp: {"sym": sym, "name": sym, "sector": sec, "ltp": ltp, "pct": disp, "from_open": disp,
+                                                "disp": disp, "pdh": 101, "pdl": 99, "bars": bars, "read": {"struct": {"type": "BOS", "dir": d}}}
+    snap = {"market": "open", "sectors": [{"name": "IT", "pct": 1.0}, {"name": "BANK", "pct": -1.0}], "stocks": [
+        row("A", "IT", 1.2, "bull", up, 102.8), row("B", "IT", 0.9, "bull", up, 102.8), row("C", "IT", 2.0, "bull", up, 102.8),
+        row("D", "IT", 0.3, "bull", up, 102.8),                   # too small a move
+        row("E", "BANK", 1.5, "bull", up, 102.8),                 # sector down: no long
+        row("F", "BANK", -1.1, "bear", [[98.9, 99.0, 98.4, 98.5], [98.5, 98.7, 98.1, 98.3], [98.3, 98.6, 97.9, 98.0]], 98.0),
+        row("G", "BANK", -1.4, "bear", [[100, 101, 98, 98.2], [98.2, 98.4, 97.9, 98.1], [98.1, 98.3, 97.8, 98.0]], 98.0)]}  # stop 3% away
+    w = build(snap, minute=60)
+    assert [p["sym"] for p in w["long"]] == ["C", "A"], w["long"]          # 2 per sector, strongest first
+    assert [p["sym"] for p in w["short"]] == ["F"], w["short"]
+    a = w["long"][1]
+    assert a["stop"] == 101.5 and a["target"] == round(102.8 + 2 * (102.8 - 101.5), 2), a
+    assert w["short"][0]["stop"] == 99.0 and w["short"][0]["target"] < 98.0
+    assert build(snap, minute=5)["long"] == []                            # before 09:30
+    print("ok:", [(p["sym"], p["entry"], p["stop"], p["target"]) for p in w["long"] + w["short"]])

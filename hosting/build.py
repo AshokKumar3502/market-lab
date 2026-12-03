@@ -76,6 +76,7 @@ def build(full):
     t0 = time.time()
     cls = json.loads((ROOT / "data" / "classification.json").read_text())
     sm = save("sm/live")
+    save("intraday")
     fno = [s["sym"] for s in sm["stocks"]] if sm else []
     save("status")
     hz = [save("horizon", {"range": r}) for r in RANGES]

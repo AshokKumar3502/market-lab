@@ -20,6 +20,8 @@ html,body{margin:0;background:#edf0f3}
      and more parts can be added below the same way. -->
 <div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data. Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
 <div id="boot">Loading the dashboard…</div>
+<div class="section" id="intraday-host"></div>
+<div class="divider"></div>
 <div class="section" id="smart-host"></div>
 <div class="divider"></div>
 <div class="section" id="sector-host"></div>
@@ -46,8 +48,9 @@ async function mount(hostId, url) {
   code.forEach(c => new Function("document", c)(scoped));
 }
 (async () => {
-  await mount("smart-host", "/smart.html");
+  await mount("intraday-host", "/intraday.html");
   document.getElementById("boot").remove();
+  await mount("smart-host", "/smart.html");
   await mount("sector-host", "/sector.html");
   await mount("lab-host", "/lab.html");
 })();

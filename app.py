@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from sm import feed as F
+from sm import intraday as ID
 from sx import live as L
 from sx import market as M
 from sx import news as N
@@ -393,6 +394,8 @@ class Handler(SimpleHTTPRequestHandler):
             # Smart Money
             if u.path == "/api/sm/live":
                 return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))
+            if u.path == "/api/intraday":
+                return self.send_json(ID.build(F.snapshot(paths=False)))
             if u.path == "/api/sm/chart":
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":

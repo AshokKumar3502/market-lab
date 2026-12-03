@@ -337,6 +337,46 @@ def stock_view(sym):
             "chart": rel_chart(h["close"] if h is not None else None, nifty_hist(), news)}
 
 
+def intraday_view():
+    """The intraday watchlist: Smart Money's rules choose the candidates, then the Swing Lab, the Sector Map and
+    each stock's own trend confirm (+) or contradict (-) each one, and its latest headline is attached."""
+    sw = SW.summary().get("live") or {}
+    swing_long = {t["sym"]: (t.get("status") or t.get("state") or k).lower()        # forming setups carry "state"
+                  for k in ("signals", "open", "forming") for t in sw.get(k) or []}
+    rk, _ = ranks_now("today")
+    n = len(rk)
+
+    def confirm(r, side):
+        sg, ltp, out = (1 if side == "long" else -1), r["ltp"], []
+        add = lambda agrees, pts, text: out.append({"pts": pts if agrees else -pts, "text": text})
+        if sw.get("mkt_up") is not None:
+            add(sw["mkt_up"] == (sg > 0), 0.5, f"NIFTY {'above' if sw['mkt_up'] else 'below'} its 200-day average (Swing Lab)")
+        sec = next((s for s in U.SECTORS if r["sym"] in sec_members(s)), None)
+        if sec:
+            w1, k = sector_move(sec, "w1"), rk.get(sec["name"])
+            if w1 is not None:
+                add(sg * w1 > 0, 0.4, f"{sec['name']} sector {w1:+.1f}% this week (Sector Map)")
+            if k and (k <= 5 if sg > 0 else k > n - 5):
+                add(True, 0.3, f"{sec['name']} ranks {k} of {n} sectors today (Sector Map)")
+        st = U.stats(r["sym"])
+        if st.get("dma50"):
+            add(sg * (ltp - st["dma50"]) > 0, 0.4, f"price {'above' if ltp > st['dma50'] else 'below'} its 50-day average")
+        if st.get("m1") is not None:
+            add(sg * st["m1"] > 0, 0.3, f"{st['m1']:+.1f}% over the last month")
+        if sg > 0 and st.get("high52") and ltp >= st["high52"] * 0.95:
+            add(True, 0.3, "within 5% of its 52-week high")
+        if r["sym"] in swing_long:          # the swing system is long-only: it backs a long, contradicts a short
+            add(sg > 0, 0.5, f"Swing Lab long setup ({swing_long[r['sym']]})")
+        return out
+
+    w = ID.build(F.snapshot(paths=False), confirm=confirm)
+    for p in w["long"] + w["short"]:
+        name = (U.U["cls"].get(p["sym"]) or {}).get("name") or p.get("name") or p["sym"]
+        word = name.split()[0].lower()      # the search also matches the bare symbol ("Fortis"): keep headlines naming the company
+        p["news"] = next((h for h in N.stock(p["sym"], name) if word in h["title"].lower() or p["sym"].lower() in h["title"].lower()), None)
+    return w
+
+
 def search(q):
     q = q.strip().upper()
     out = [{"type": "sector", "name": s["name"]} for s in U.SECTORS if q in s["name"].upper()]
@@ -395,7 +435,7 @@ class Handler(SimpleHTTPRequestHandler):
             if u.path == "/api/sm/live":
                 return self.send_json(F.snapshot(paths=q.get("paths", "1") == "1"))
             if u.path == "/api/intraday":
-                return self.send_json(ID.build(F.snapshot(paths=False)))
+                return self.send_json(intraday_view())
             if u.path == "/api/sm/chart":
                 return self.send_json(F.chart(q.get("sym", "NIFTY").upper(), q.get("tf", "5m")))
             if u.path == "/api/sm/quote":

@@ -1,6 +1,6 @@
 """Build the hosted (GitHub Pages) copy of the dashboard: start app.py, save every answer the pages ask its
 /api for as a JSON file (named the way hosting/static.js looks them up), then copy the pages next to them.
-    python hosting/build.py           # live views: Smart Money, sector map, stocks (every ~10 min in market hours)
+    python hosting/build.py           # live views: Smart Money, sector map, stocks (every ~5 min in market hours)
     python hosting/build.py --full    # also every stock's daily chart and swing trades (evening, or first run)"""
 import json
 import re
@@ -68,7 +68,7 @@ def wait_ready(limit=900):
             log(f"  waiting: classified {st.get('classified')}, history {st.get('history')}, smart money {len(stocks)} stocks")
         except Exception as e:
             log(f"  waiting for the app: {str(e)[:60]}")
-        time.sleep(20)
+        time.sleep(3)
     log("time limit reached: building with what the app has")
 
 
@@ -103,10 +103,12 @@ def build(full):
     save("lab/swing")
     save("lab/summary")
     for s in INDICES:
-        save("sm/quote", {"sym": s})
         for tf in ("5m", "1d"):
-            save("sm/chart", {"sym": s, "tf": tf}, 0.2)
             save("lab/trades", {"sym": s, "tf": tf})
+            if s in ("NIFTY", "BANKNIFTY", "SENSEX"):       # the indices Smart Money charts (Yahoo has no FINNIFTY / MIDCPNIFTY)
+                save("sm/chart", {"sym": s, "tf": tf}, 0.2)
+        if s in ("NIFTY", "BANKNIFTY", "SENSEX"):
+            save("sm/quote", {"sym": s})
     if full:
         log("full build: daily charts and swing trades for every stock")
         for s in fno:

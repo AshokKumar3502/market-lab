@@ -14,9 +14,9 @@
     if (!r.ok) throw new Error(k);
     return r.json();
   };
-  let TICK = null, TICK_AT = 0;          // every live price, rebuilt with the site: re-read once a minute
+  let TICK = null, TICK_AT = 0;          // every live price, rebuilt with the site: re-read every 20 s
   const tick = async () => {
-    if (!TICK || Date.now() - TICK_AT > 60000) { TICK = await file("api/tick.json"); TICK_AT = Date.now(); }
+    if (!TICK || Date.now() - TICK_AT > 20000) { TICK = await file("api/tick.json"); TICK_AT = Date.now(); }
     return TICK;
   };
 

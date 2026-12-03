@@ -1,7 +1,7 @@
 # The hosted dashboard on GitHub Pages, rebuilt on GitHub's servers (free for public repositories).
 #
 # Market hours: every 5 minutes (GitHub's shortest schedule) from 09:15 to 15:40 IST, the live views (Smart
-# Money, sector map, stocks) are rebuilt from Yahoo prices and published. A run takes ~4-5 minutes and GitHub
+# Money, sector map, stocks) are rebuilt from Yahoo prices and published. A run takes ~1-2 minutes and GitHub
 # may start a scheduled run late or skip one when busy, so expect a refresh every 5-10 minutes.
 # Evening 18:30 IST: fresh daily data, the swing backtest, every stock's daily chart.
 # Data between runs lives in the Actions cache (private to this repo).

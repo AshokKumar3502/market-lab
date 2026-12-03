@@ -26,7 +26,11 @@ th{font:700 10px Inter;color:var(--muted);letter-spacing:.4px;text-align:right;p
 td{padding:6px;text-align:right;border-bottom:1px solid #eef1f5;font-family:"JetBrains Mono",monospace;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
 td:first-child{font-family:Inter}td:first-child b{font-size:12.5px}td:first-child span{display:block;color:var(--muted);font-size:10.5px}
-tr.why td{text-align:left;font:500 10.5px Inter;color:#3d4556;padding-top:0;white-space:normal}
+tr.why td{text-align:left;font:500 10.5px Inter;color:#3d4556;padding-top:0;white-space:normal;border-bottom:0}
+tr.cf td{text-align:left;font:500 10.5px Inter;padding-top:2px;white-space:normal;line-height:1.7}
+.c{display:inline-block;border-radius:9px;padding:0 7px;margin:0 3px 2px 0}.c.p{background:var(--upbg);color:#17603a}.c.m{background:var(--downbg);color:#9b1c2e}
+.score{font:700 10px Inter;color:var(--muted);margin-left:6px}
+.nw{display:block;color:#3d4556;margin-top:2px}.nw a{color:inherit}.nw i{font-style:normal;font-weight:700;font-size:9.5px;border:1px solid currentColor;border-radius:3px;padding:0 4px;margin-right:4px}
 .empty{color:var(--muted);font-size:12px;padding:14px 4px}
 details{margin-top:10px;font-size:12px;color:#3d4556}summary{cursor:pointer;color:var(--muted)}
 details ul{margin:6px 0;padding-left:18px;line-height:1.55}
@@ -37,8 +41,11 @@ details ul{margin:6px 0;padding-left:18px;line-height:1.55}
   <div class="top">
     <div>
       <h1>Intraday Watchlist</h1>
-      <div class="sub">F&amp;O stocks whose move today meets fixed rules, long and short, with a stop at the 30-minute swing and a target at 2&times; the risk.
-        Screening rules, not recommendations: they are not backtested and do not know your capital or risk. Prices are Yahoo's, about 15 minutes behind NSE.</div>
+      <div class="sub">F&amp;O stocks whose move today meets fixed rules (Smart Money), long and short, then checked against the rest of the site:
+        the Swing Lab's market filter and setups, the Sector Map's trends, each stock's own trend and its latest news.
+        <b class="up">Green</b> agrees with the trade, <b class="down">red</b> contradicts it; the points re-rank the list.
+        Stop at the 30-minute swing, target 2&times; the risk. Screening rules, not recommendations: not backtested, and they do not know
+        your capital or risk. Prices are Yahoo's, a few seconds behind NSE; the hosted site republishes about every 5 minutes.</div>
     </div>
     <div class="badge" id="idstamp">loading…</div>
   </div>
@@ -56,10 +63,12 @@ const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + 
 function table(rows, side) {
   if (!rows.length) return `<div class="empty">No ${side} setups meet the rules right now.</div>`;
   return `<table><tr><th>Stock</th><th>Price</th><th>Today</th><th>Entry</th><th>Stop</th><th>Target</th><th>Risk</th></tr>` +
-    rows.map(p => `<tr><td><b>${esc(p.sym)}</b><span>${esc(p.name)} · ${esc(p.sector)}</span></td><td>${f2(p.ltp)}</td>
+    rows.map(p => `<tr><td><b>${esc(p.sym)}</b><em class="score">score ${f2(p.score)}</em><span>${esc(p.name)} · ${esc(p.sector)}</span></td><td>${f2(p.ltp)}</td>
       <td class="${p.pct >= 0 ? "up" : "down"}">${sg(p.pct)}</td><td>${f2(p.entry)}</td><td class="down">${f2(p.stop)}</td>
       <td class="up">${f2(p.target)}</td><td>${f2(p.risk_pct)}%</td></tr>
-      <tr class="why"><td colspan="7">${p.why.map(esc).join(" · ")}</td></tr>`).join("") + `</table>`;
+      <tr class="why"><td colspan="7">${p.why.map(esc).join(" · ")}</td></tr>
+      <tr class="cf"><td colspan="7">${(p.confirm || []).map(c => `<span class="c ${c.pts > 0 ? "p" : "m"}">${c.pts > 0 ? "+" : "−"} ${esc(c.text)}</span>`).join("")}
+        ${p.news ? `<span class="nw"><i>${esc(p.news.tag)}</i>${new Date(p.news.time).toLocaleDateString("en-IN", {day: "numeric", month: "short"})} · ${/^https:\/\//.test(p.news.link || "") ? `<a href="${esc(p.news.link)}" target="_blank" rel="noopener">${esc(p.news.title)}</a>` : esc(p.news.title)} <span class="muted">${esc(p.news.source)}</span></span>` : ""}</td></tr>`).join("") + `</table>`;
 }
 async function idload() {
   try {
@@ -80,7 +89,7 @@ async function idload() {
   }
 }
 idload();
-setInterval(idload, 60000);
+setInterval(idload, 30000);
 </script>
 </body>
 </html>

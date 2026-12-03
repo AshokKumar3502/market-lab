@@ -8,7 +8,8 @@ RULES = {
              "its sector is up today", "stop (30-minute swing low) 0.3% to 2% below the price"],
     "short": ["down from the open by at least 0.5x its normal daily range", "latest structure break is bearish",
               "its sector is down today", "stop (30-minute swing high) 0.3% to 2% above the price"],
-    "rank": "strongest move first (displacement), +0.5 when beyond yesterday's high / low; at most 2 per sector, 5 per side",
+    "rank": "strongest move first (displacement), +0.5 when beyond yesterday's high / low, plus or minus the points from "
+            "the rest of the site (each one shown under the stock); at most 2 per sector, 5 per side",
 }
 # a stop nearer than 0.3% is inside normal tick-to-tick noise; farther than 2% is too much for a day trade
 MIN_DISP, MIN_RISK_PCT, MAX_RISK_PCT, PER_SIDE, PER_SECTOR, SWING_BARS = 0.5, 0.3, 2.0, 5, 2, 6
@@ -36,8 +37,9 @@ def _pick(r, side, sector_pct):
             "risk_pct": round(risk / ltp * 100, 2), "score": round(abs(disp) + (0.5 if beyond else 0), 2), "why": why}
 
 
-def build(snap, minute=None):
-    """The watchlist from a feed.snapshot(). minute = minutes since 09:15 IST (None: take it from the clock)."""
+def build(snap, minute=None, confirm=None):
+    """The watchlist from a feed.snapshot(). minute = minutes since 09:15 IST (None: take it from the clock).
+    confirm(row, side) -> [{"pts", "text"}]: evidence from elsewhere; its points add to the ranking score."""
     if minute is None:
         from . import market as M
         minute = M.minute_now()
@@ -49,8 +51,13 @@ def build(snap, minute=None):
     if snap.get("market") == "open" and minute < 15:
         out["note"] = "The list forms after 09:30 IST, once the first 15 minutes have traded."
         return out
+    rows = {r["sym"]: r for r in snap.get("stocks", [])}
     for side in ("long", "short"):
-        picks = sorted(filter(None, (_pick(r, side, sector_pct) for r in snap.get("stocks", []))), key=lambda p: -p["score"])
+        picks = list(filter(None, (_pick(r, side, sector_pct) for r in rows.values())))
+        for p in picks:
+            p["confirm"] = confirm(rows[p["sym"]], side) if confirm else []
+            p["score"] = round(p["score"] + sum(c["pts"] for c in p["confirm"]), 2)
+        picks.sort(key=lambda p: -p["score"])
         per = {}
         for p in picks:
             if per.get(p["sector"], 0) < PER_SECTOR and len(out[side]) < PER_SIDE:
@@ -80,4 +87,8 @@ if __name__ == "__main__":
     assert a["stop"] == 101.5 and a["target"] == round(102.8 + 2 * (102.8 - 101.5), 2), a
     assert w["short"][0]["stop"] == 99.0 and w["short"][0]["target"] < 98.0
     assert build(snap, minute=5)["long"] == []                            # before 09:30
+    # evidence from the rest of the site re-ranks: C (strongest move) is contradicted, so A and B lead
+    against = lambda r, side: [{"pts": -2.0, "text": "below its 50-day average"}] if r["sym"] == "C" else []
+    w2 = build(snap, minute=60, confirm=against)
+    assert [p["sym"] for p in w2["long"]] == ["A", "B"] and w2["long"][0]["confirm"] == [], w2["long"]
     print("ok:", [(p["sym"], p["entry"], p["stop"], p["target"]) for p in w["long"] + w["short"]])

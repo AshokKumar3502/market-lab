@@ -301,7 +301,15 @@ def run(log=print):
                     except Exception:
                         pass
                 cycle(True, True)                 # show prices before the slow daily levels arrive
-                STATE["daily"] = load_daily(list(STATE["meta"]), log)
+                # yesterday's levels don't change during the day: keep them so a restart (the hosted site's
+                # 5-minute rebuilds) skips the ~90 s download
+                f = M.DATA / "sm_daily.json"
+                saved = json.loads(f.read_text()) if f.exists() else {}
+                if saved.get("day") == str(today) and len(saved.get("levels", {})) >= len(STATE["meta"]) * 0.9:
+                    STATE["daily"] = saved["levels"]
+                else:
+                    STATE["daily"] = load_daily(list(STATE["meta"]), log)
+                    f.write_text(json.dumps({"day": str(today), "levels": STATE["daily"]}))
             live = M.is_open()
             if time.time() - last["nse"] >= 1800:          # the list carries no prices now, so half-hourly is plenty
                 try:

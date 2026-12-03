@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.ashok.marketlab'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.ashok.marketlab'
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName("1." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0'))
+    }
+
+    // a fixed key when the repository has the signing secrets; otherwise the build's own debug key
+    def hasKey = System.getenv('ML_KEY_PASSWORD') != null && !System.getenv('ML_KEY_PASSWORD').isEmpty()
+    if (hasKey) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv('ML_KEYSTORE'))
+                storeType 'pkcs12'
+                storePassword System.getenv('ML_KEY_PASSWORD')
+                keyAlias 'marketlab'
+                keyPassword System.getenv('ML_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig hasKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

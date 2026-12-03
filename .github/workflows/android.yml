@@ -1,0 +1,54 @@
+# Builds the Market Lab Android app (the website in an app window) and attaches market-lab.apk to the
+# "android-app" release. The app loads the live site, so dashboard changes need no new APK.
+# Signing: with the ML_KEYSTORE_B64 / ML_KEY_PASSWORD secrets every build is signed with the same key, so
+# new versions install over old ones; without them each build uses its own key (uninstall before updating).
+name: Android app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Signing key from the repository secrets (if set)
+        env:
+          ML_KEYSTORE_B64: ${{ secrets.ML_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ML_KEYSTORE_B64" ]; then echo "$ML_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ml.p12"; echo "Using the fixed signing key"; else echo "No signing secrets: using the build's own key"; fi
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          ML_KEYSTORE: ${{ runner.temp }}/ml.p12
+          ML_KEY_PASSWORD: ${{ secrets.ML_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Put the APK on the android-app release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk market-lab.apk
+          gh release view android-app >/dev/null 2>&1 || gh release create android-app \
+            --title "Market Lab - Android app" \
+            --notes "Market Lab on your phone: intraday watchlist, Smart Money, sector map and swing lab, refreshed about every 5 minutes in market hours. Download market-lab.apk below and open it on your phone (allow installing from this source when asked). Educational software, not investment advice."
+          gh release upload android-app market-lab.apk --clobber

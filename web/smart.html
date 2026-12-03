@@ -21,6 +21,12 @@ header .sp{flex:1}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--up);animation:pl 1.2s infinite}@keyframes pl{50%{opacity:.25}}
 header a{font-size:11.5px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;color:var(--ink);text-decoration:none}
 main{padding:4px 22px 24px}
+/* phones: the waterfall is laid out to its width, so it keeps 900px and scrolls sideways */
+@media (max-width:700px){header{flex-wrap:wrap;gap:6px 10px;padding:10px 10px 4px}header .sp{display:none}
+  main{padding:4px 10px 20px}main .cards{grid-template-columns:minmax(0,1fr)}
+  .swipe{overflow-x:auto;-webkit-overflow-scrolling:touch}.swipe #stage{width:900px}
+  #modal{padding:6px}#modal .box{padding:10px 10px;max-height:98vh}#modal .mg{grid-template-columns:minmax(0,1fr)}#modal #mcw{height:340px}
+  .swipe::before{content:"\2194  swipe sideways to see the whole chart";display:block;font-size:10.5px;color:var(--muted);margin:6px 0 2px}}
 /* index cards */
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .icard{background:var(--card);border:1px solid var(--upmid);border-radius:4px;position:relative;height:76px;overflow:hidden;cursor:pointer}
@@ -158,7 +164,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
   <span class="sp"></span><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
 <main>
   <div class="cards" id="cards"></div>
-  <div id="stage">
+  <div class="swipe"><div id="stage">
     <canvas id="bg"></canvas>
     <canvas id="fx"></canvas>
     <canvas id="beads"></canvas>
@@ -166,7 +172,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
     <div class="counts" id="counts"><div class="up">▲ BULLISH</div><div class="n up" id="nb">–</div><div class="down">▼ BEARISH</div><div class="n down" id="nr">–</div></div>
     <div id="chips"></div>
     <div id="tiles"><div class="half" id="hbull"></div><div class="half" id="hbear"></div></div>
-  </div>
+  </div></div>
   <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
 </main>
 <div id="tip"></div>

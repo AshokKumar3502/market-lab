@@ -3,6 +3,7 @@
   // then starts the dashboard on port 8810 every time the codespace starts.
   "name": "market-lab",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": { "ghcr.io/devcontainers/features/sshd:1": {} },   // lets `gh codespace ssh` reach it
   "postCreateCommand": "bash install.sh",
   "postStartCommand": "nohup bash -c '.venv/bin/python -u app.py > data/dashboard.log 2>&1' >/dev/null 2>&1 &",
   "forwardPorts": [8810],

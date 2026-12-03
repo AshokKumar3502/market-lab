@@ -30,9 +30,7 @@ def universe():
     b = M.get("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv").decode()
     syms = {r["Symbol"] for r in csv.DictReader(io.StringIO(b))}
     try:
-        q = urllib.parse.quote("SECURITIES IN F&O")
-        rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
-        syms |= {r["symbol"] for r in rows if r.get("series") == "EQ"}
+        syms |= set(M.fno_symbols())
     except Exception:
         pass
     return sorted(syms)

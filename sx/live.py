@@ -28,26 +28,26 @@ LOCK = threading.Lock()
 
 
 def all_indices():
-    d = M.get_json("https://www.nseindia.com/api/allIndices")
-    out = {}
-    for r in d["data"]:
-        f = lambda k: U._f(r.get(k))
-        last, wk = f("last"), f("oneWeekAgoVal")
-        out[r["index"]] = {"name": r["index"], "last": last, "pct": f("percentChange"), "chg": f("variation"), "prev": f("previousClose"),
-                           "w1": round((last / wk - 1) * 100, 2) if last and wk else None, "m1": f("perChange30d"), "y1": f("perChange365d"),
-                           "pe": f("pe"), "adv": f("advances"), "dec": f("declines"), "high52": f("yearHigh"), "low52": f("yearLow"),
-                           "open": f("open")}
-    return out
+    """The indices Yahoo carries; index_value() fills in each level and move from Yahoo.
+    shortcut: NSE's allIndices API refuses scripts (403), so no PE, breadth or 52-week range."""
+    return {n: {"name": n} for n in U.YAHOO}
 
 
 def watch(index):
-    q = urllib.parse.quote(index)
-    d = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
-    return {r["symbol"]: {"sym": r["symbol"], "ltp": r.get("lastPrice"), "pct": r.get("pChange"), "prev": r.get("previousClose"),
-                          "open": r.get("open"), "high": r.get("dayHigh"), "low": r.get("dayLow"), "volume": r.get("totalTradedVolume") or 0,
-                          "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 2), "ffmc": r.get("ffmc") or 0,
-                          "high52": r.get("yearHigh"), "low52": r.get("yearLow"), "name": (r.get("companyName") or r["symbol"]).title()}
-            for r in d if r.get("series") == "EQ"}
+    """The Nifty 500 with Yahoo prices; any other index: its members from NSE's archive file.
+    shortcut: no volume, traded value or free-float value (those came from NSE's blocked market-watch API)."""
+    if index != "NIFTY 500":
+        return {s: {"sym": s} for s in U.index_list(index)}
+    got = spark([s + ".NS" for s in U.U["list"]])
+    with LOCK:
+        S["spark"].update(got)
+    out = {}
+    for s, v in U.U["list"].items():
+        g = got.get(s + ".NS")
+        if g and g["ltp"] and g["prev"]:
+            out[s] = {"sym": s, "ltp": g["ltp"], "prev": g["prev"], "pct": round((g["ltp"] / g["prev"] - 1) * 100, 2),
+                      "name": v["name"], "ffmc": 0}
+    return out
 
 
 def spark(symbols):
@@ -129,7 +129,7 @@ def run(log=print):
             if time.time() - last["idx"] >= (15 if live else 300):
                 S["indices"] = all_indices() or S["indices"]
                 last["idx"] = time.time()
-            if time.time() - last["watch"] >= (15 if live else 300):
+            if time.time() - last["watch"] >= (60 if live else 300):      # 25 Yahoo calls per pass: keep it polite
                 S["stocks"] = watch("NIFTY 500") or S["stocks"]
                 last["watch"] = time.time()
             if time.time() - last["members"] >= 3600:

@@ -77,21 +77,23 @@ def _f(x):
         return None
 
 
-def build_classification(log=print):
-    """NSE classification for every Nifty 500 stock; resumes where it stopped, weekly refresh."""
-    cls = json.loads(CLS.read_text()) if CLS.exists() else {}
-    todo = [s for s in U["list"] if s not in cls or time.time() - cls[s].get("fetched", 0) > 7 * 86400]
-    for i, s in enumerate(todo):
+def index_list(index):
+    """An index's member symbols from NSE's public archive file; [] when NSE publishes none for it."""
+    k = index.lower().replace(" index", "").replace(" ", "")
+    for f in (k + "list", k + "_list"):          # NSE names these files both ways
         try:
-            cls[s] = quote(s)
+            b = M.get(f"https://nsearchives.nseindia.com/content/indices/ind_{f}.csv").decode()
+            return [r["Symbol"] for r in csv.DictReader(io.StringIO(b))]
         except Exception:
-            time.sleep(2)
-            continue
-        if i % 25 == 0:
-            U["progress"] = f"classifying stocks {len(cls)}/{len(U['list'])}"
-            CLS.write_text(json.dumps(cls))
-            U["cls"] = dict(cls)
-        time.sleep(0.25)
+            pass
+    return []
+
+
+def build_classification(log=print):
+    """Each Nifty 500 stock's sector from NSE's public Nifty 500 file (the per-stock quote API refuses scripts).
+    shortcut: sector level only, no industry / basic industry, market value or PE; sectors defined by those
+    take their members from the index's archive file (index_list) instead."""
+    cls = {s: {"name": v["name"], "sector": v["industry"], "fetched": time.time()} for s, v in U["list"].items()}
     CLS.write_text(json.dumps(cls))
     U["cls"] = cls
     log(f"classification: {len(cls)} stocks")

@@ -26,6 +26,15 @@ def get_json(url, timeout=20):
     return json.loads(get(url, timeout))
 
 
+def fno_symbols():
+    """F&O stocks from NSE's public lot-size file (NSE's market-watch API refuses scripts with 403)."""
+    lines = get("https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv").decode().splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith("Derivatives on Individual Securities"))
+    syms = [p[1].strip() for p in (l.split(",") for l in lines[start + 1:]) if len(p) > 2 and p[1].strip()]
+    assert len(syms) > 50, f"F&O list looks wrong: {len(syms)} symbols"
+    return syms
+
+
 def holidays():
     """NSE trading holidays from NSE's public list, refreshed once a week."""
     try:

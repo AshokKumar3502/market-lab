@@ -177,7 +177,8 @@ def horizon(rng):
     secs = []
     for sec in U.SECTORS:
         mem = sec_members(sec)
-        size = sum((L.S["stocks"].get(s) or {}).get("ffmc", 0) for s in mem)
+        # shortcut: free-float value came from NSE's blocked API; without it tiles are sized by member count
+        size = sum((L.S["stocks"].get(s) or {}).get("ffmc", 0) for s in mem) or len(mem)
         ix = L.index_value(sec["index"])
         v = vals.get(sec["name"])
         trail = None

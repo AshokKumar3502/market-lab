@@ -60,12 +60,11 @@ GOT, LOCK = {}, threading.Lock()
 
 
 def fno_list():
-    q = urllib.parse.quote("SECURITIES IN F&O")
-    rows = M.get_json(f"https://www.nseindia.com/api/NextApi/apiClient/marketWatchApi?functionName=getIndicesData&symbol={q}")["data"]["data"]
-    return {r["symbol"]: {"name": (r.get("companyName") or r["symbol"]).title(), "open": r.get("open"), "high": r.get("dayHigh"),
-                          "low": r.get("dayLow"), "prev": r.get("previousClose"), "ltp": r.get("lastPrice"),
-                          "value_cr": round((r.get("totalTradedValue") or 0) / 1e7, 1), "ffmc": r.get("ffmc") or 0}
-            for r in rows if r.get("series") == "EQ"}
+    """F&O stocks and names from NSE's archive files; cycle() takes every price from Yahoo.
+    shortcut: no traded value or free-float value (those came from NSE's blocked market-watch API)."""
+    b = M.get("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv").decode()
+    names = {r["Symbol"]: r["Company Name"] for r in csv.DictReader(io.StringIO(b))}
+    return {s: {"name": names.get(s, s.title())} for s in M.fno_symbols()}
 
 
 def industries():
@@ -184,7 +183,10 @@ def cycle(stocks_too, structure):
                 row["bars"] = [[round(float(x), 2) for x in r] for r in b[["open", "high", "low", "close"]].values]
             if dly:
                 row["pdh"], row["pdl"] = round(dly["pdh"], 2), round(dly["pdl"], 2)
-                row["liq"] = [k for k, hit in (("PDH", (nse.get("high") or 0) > dly["pdh"]), ("PDL", 0 < (nse.get("low") or 1e12) < dly["pdl"])) if hit]
+                has = cl is not None and len(cl)
+                hi = nse.get("high") or (float(cl.max()) if has else 0)       # day high/low from Yahoo's 1-minute closes
+                lo = nse.get("low") or (float(cl.min()) if has else 1e12)
+                row["liq"] = [k for k, hit in (("PDH", hi > dly["pdh"]), ("PDL", 0 < lo < dly["pdl"])) if hit]
             old = STATE["stocks"].get(s, {})
             if structure or "read" not in old:
                 rd = _read(b)
@@ -301,7 +303,7 @@ def run(log=print):
                 cycle(True, True)                 # show prices before the slow daily levels arrive
                 STATE["daily"] = load_daily(list(STATE["meta"]), log)
             live = M.is_open()
-            if time.time() - last["nse"] >= (60 if live else 1800):
+            if time.time() - last["nse"] >= 1800:          # the list carries no prices now, so half-hourly is plenty
                 try:
                     STATE["meta"] = fno_list() or STATE["meta"]
                 except Exception as e:

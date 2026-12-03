@@ -240,13 +240,13 @@ def sector_view(name, rng):
     groups = {}
     for r in rows:
         groups.setdefault(r["group"], []).append(r)
-    glist = [{"name": g, "n": len(v), "mid": r2(np.median([r["pct"] for r in v if r["pct"] is not None])), "above50": sum(r["above50"] for r in v),
+    glist = [{"name": g, "n": len(v), "mid": r2(np.median([r["pct"] for r in v if r["pct"] is not None])), "above50": sum(bool(r["above50"]) for r in v),
               "stocks": sorted(v, key=lambda r: -(r["mcap"] or 0))} for g, v in groups.items()]
     glist.sort(key=lambda g: -sum(r["mcap"] or 0 for r in g["stocks"]))
     if len(glist) > 6:     # small groups fold into one
         rest = [r for g in glist[5:] for r in g["stocks"]]
         glist = glist[:5] + [{"name": "Other index members", "n": len(rest), "mid": r2(np.median([r["pct"] for r in rest])),
-                              "above50": sum(r["above50"] for r in rest), "stocks": rest}]
+                              "above50": sum(bool(r["above50"]) for r in rest), "stocks": rest}]
     ix = L.index_value(sec["index"])
     rk, vals = ranks_now("today")
     snaps = L.S["day"]["snaps"]
@@ -278,7 +278,7 @@ def sector_view(name, rng):
             "nifty": {"pct": r2(nifty_move("today")), "w1": r2(nifty_move("w1")), "m1": r2(nifty_move("m1")), "m3": r2(nifty_move("m3")), "pe": nifty_pe},
             "rank": rk.get(sec["name"]), "rank_open": rk_open, "n": len(rows), "middle": mid, "groups": glist, "others": others[:14],
             "rank_hist": rank_history(sec["name"]),
-            "inside": {"above50": sum(r["above50"] for r in rows), "above50_wk": wk_above, "rose_week": sum((r["w1"] or 0) > 0 for r in rows),
+            "inside": {"above50": sum(bool(r["above50"]) for r in rows), "above50_wk": wk_above, "rose_week": sum((r["w1"] or 0) > 0 for r in rows),
                        "near_high": sum(r["near_high"] for r in rows), "busy": sum((r["vol_ratio"] or 0) > 1.5 for r in rows), "n": len(rows)},
             "movers": sorted([r for r in rows if r["w1"] is not None], key=lambda r: -r["w1"])[:6],
             "laggards": sorted([r for r in rows if r["w1"] is not None], key=lambda r: r["w1"])[:4],

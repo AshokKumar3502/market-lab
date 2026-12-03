@@ -1,0 +1,79 @@
+# The hosted dashboard on GitHub Pages, rebuilt on GitHub's servers (free for public repositories).
+#
+# Market hours: about every 10 minutes from 09:15 to 15:40 IST, the live views (Smart Money, sector map,
+# stocks) are rebuilt from Yahoo prices and published. GitHub may start a scheduled run late or skip one
+# when it is busy. Evening 18:30 IST: fresh daily data, the swing backtest, every stock's daily chart.
+# Data between runs lives in the Actions cache (private to this repo).
+name: Site
+
+on:
+  schedule:
+    - cron: "45,55 3 * * 1-5"      # 09:15, 09:25 IST
+    - cron: "*/10 4-9 * * 1-5"     # 09:30 - 15:20 IST
+    - cron: "0,10 10 * * 1-5"      # 15:30, 15:40 IST
+    - cron: "0 13 * * 1-5"         # 18:30 IST  evening: full rebuild
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Full rebuild (fresh daily data, backtest, every stock's chart)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      FULL: ${{ inputs.full || github.event.schedule == '0 13 * * 1-5' }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+
+      - name: Daily data and swing backtest
+        if: env.FULL == 'true' || hashFiles('data/swing_summary.json') == ''
+        run: python -m lab.setup
+
+      - name: Build the site
+        run: python hosting/build.py ${{ env.FULL == 'true' && '--full' || '' }}
+
+      - name: Save data
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: data-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: data/site
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -4,15 +4,20 @@ Rules, not advice: they are not backtested, and nothing here knows your capital 
     python -m sm.intraday     # self-check"""
 
 RULES = {
-    "long": ["up from the open by at least 0.5x its normal daily range", "latest structure break is bullish",
-             "its sector is up today", "stop (30-minute swing low) 0.3% to 2% below the price"],
-    "short": ["down from the open by at least 0.5x its normal daily range", "latest structure break is bearish",
-              "its sector is down today", "stop (30-minute swing high) 0.3% to 2% above the price"],
+    "long": ["NIFTY is up from its open", "up from the open by at least 1x its normal daily range",
+             "latest structure break is bullish", "its sector is up today", "stop (30-minute swing low) 0.5% to 2% below the price",
+             "entries before 14:00 IST only"],
+    "short": ["NIFTY is down from its open", "down from the open by at least 1x its normal daily range",
+              "latest structure break is bearish", "its sector is down today", "stop (30-minute swing high) 0.5% to 2% above the price",
+              "entries before 14:00 IST only"],
     "rank": "strongest move first (displacement), +0.5 when beyond yesterday's high / low, plus or minus the points from "
             "the rest of the site (each one shown under the stock); at most 2 per sector, 5 per side",
 }
-# a stop nearer than 0.3% is inside normal tick-to-tick noise; farther than 2% is too much for a day trade
-MIN_DISP, MIN_RISK_PCT, MAX_RISK_PCT, PER_SIDE, PER_SECTOR, SWING_BARS = 0.5, 0.3, 2.0, 5, 2, 6
+# From the 60-session replay (sm/intraday_backtest.py, Sep-Dec 2026): picks against NIFTY's move, moves under 1x the
+# normal range, stops nearer than 0.5% and entries from 14:00 lost on average in both halves of the data.
+# A stop farther than 2% is too much for a day trade.
+MIN_DISP, MIN_RISK_PCT, MAX_RISK_PCT, PER_SIDE, PER_SECTOR, SWING_BARS = 1.0, 0.5, 2.0, 5, 2, 6
+LAST_ENTRY_MIN = 285      # 14:00 IST, in minutes since 09:15
 
 
 def _pick(r, side, sector_pct):
@@ -51,8 +56,16 @@ def build(snap, minute=None, confirm=None):
     if snap.get("market") == "open" and minute < 15:
         out["note"] = "The list forms after 09:30 IST, once the first 15 minutes have traded."
         return out
+    if snap.get("market") == "open" and minute >= LAST_ENTRY_MIN:
+        out["note"] = ("After 14:00 IST: no new entries (in testing, trades entered after 14:00 lost on average). "
+                       "Manage trades taken earlier with their stop and target; Zerodha squares off MIS from 15:12 / 15:25.")
+        return out
+    fo = nifty.get("from_open") or 0
+    nifty_dir = "long" if fo > 0 else "short" if fo < 0 else None
     rows = {r["sym"]: r for r in snap.get("stocks", [])}
     for side in ("long", "short"):
+        if side != nifty_dir:                 # only the side NIFTY is moving today
+            continue
         picks = list(filter(None, (_pick(r, side, sector_pct) for r in rows.values())))
         for p in picks:
             p["confirm"] = confirm(rows[p["sym"]], side) if confirm else []
@@ -65,8 +78,6 @@ def build(snap, minute=None, confirm=None):
                 per[p["sector"]] = per.get(p["sector"], 0) + 1
     if snap.get("market") != "open":
         out["note"] = "Market closed: this is the list as the last session ended, for review, not for trading now."
-    elif minute >= 345:
-        out["note"] = "After 15:00 IST: too late for new intraday trades (Zerodha squares off MIS from 15:12 / 15:25)."
     return out
 
 
@@ -74,21 +85,24 @@ if __name__ == "__main__":
     up = [[101.6, 102, 101.5, 101.9], [101.9, 102.5, 101.8, 102.4], [102.4, 103, 102.0, 102.8]]
     row = lambda sym, sec, disp, d, bars, ltp: {"sym": sym, "name": sym, "sector": sec, "ltp": ltp, "pct": disp, "from_open": disp,
                                                 "disp": disp, "pdh": 101, "pdl": 99, "bars": bars, "read": {"struct": {"type": "BOS", "dir": d}}}
-    snap = {"market": "open", "sectors": [{"name": "IT", "pct": 1.0}, {"name": "BANK", "pct": -1.0}], "stocks": [
+    snap = {"market": "open", "indices": {"NIFTY": {"from_open": 0.4}}, "sectors": [{"name": "IT", "pct": 1.0}, {"name": "BANK", "pct": -1.0}], "stocks": [
         row("A", "IT", 1.2, "bull", up, 102.8), row("B", "IT", 0.9, "bull", up, 102.8), row("C", "IT", 2.0, "bull", up, 102.8),
         row("D", "IT", 0.3, "bull", up, 102.8),                   # too small a move
         row("E", "BANK", 1.5, "bull", up, 102.8),                 # sector down: no long
         row("F", "BANK", -1.1, "bear", [[98.9, 99.0, 98.4, 98.5], [98.5, 98.7, 98.1, 98.3], [98.3, 98.6, 97.9, 98.0]], 98.0),
         row("G", "BANK", -1.4, "bear", [[100, 101, 98, 98.2], [98.2, 98.4, 97.9, 98.1], [98.1, 98.3, 97.8, 98.0]], 98.0)]}  # stop 3% away
     w = build(snap, minute=60)
-    assert [p["sym"] for p in w["long"]] == ["C", "A"], w["long"]          # 2 per sector, strongest first
-    assert [p["sym"] for p in w["short"]] == ["F"], w["short"]
+    assert [p["sym"] for p in w["long"]] == ["C", "A"], w["long"]          # B: move under 1x; D too small; E sector down
+    assert w["short"] == [], w["short"]                                    # NIFTY up: longs only
+    down = {**snap, "indices": {"NIFTY": {"from_open": -0.4}}}
+    ws = build(down, minute=60)
+    assert ws["long"] == [] and [p["sym"] for p in ws["short"]] == ["F"], ws
     a = w["long"][1]
     assert a["stop"] == 101.5 and a["target"] == round(102.8 + 2 * (102.8 - 101.5), 2), a
-    assert w["short"][0]["stop"] == 99.0 and w["short"][0]["target"] < 98.0
-    assert build(snap, minute=5)["long"] == []                            # before 09:30
-    # evidence from the rest of the site re-ranks: C (strongest move) is contradicted, so A and B lead
+    assert ws["short"][0]["stop"] == 99.0 and ws["short"][0]["target"] < 98.0
+    assert build(snap, minute=5)["long"] == [] and build(snap, minute=290)["long"] == []   # before 09:30, after 14:00
+    # evidence from the rest of the site re-ranks: C (strongest move) is contradicted, so A leads
     against = lambda r, side: [{"pts": -2.0, "text": "below its 50-day average"}] if r["sym"] == "C" else []
     w2 = build(snap, minute=60, confirm=against)
-    assert [p["sym"] for p in w2["long"]] == ["A", "B"] and w2["long"][0]["confirm"] == [], w2["long"]
-    print("ok:", [(p["sym"], p["entry"], p["stop"], p["target"]) for p in w["long"] + w["short"]])
+    assert [p["sym"] for p in w2["long"]] == ["A", "C"] and w2["long"][0]["confirm"] == [], w2["long"]
+    print("ok:", [(p["sym"], p["entry"], p["stop"], p["target"]) for p in w["long"] + ws["short"]])

@@ -78,6 +78,20 @@ main{padding:4px 22px 24px}
 @keyframes fu{0%{box-shadow:inset 0 0 0 2px var(--up)}100%{box-shadow:none}}@keyframes fd{0%{box-shadow:inset 0 0 0 2px var(--down)}100%{box-shadow:none}}
 .flash-up{animation:fu 1.2s}.flash-down{animation:fd 1.2s}
 /* pop-up chart */
+#ins{position:fixed;inset:0;background:rgba(20,26,38,.45);display:none;z-index:61;align-items:flex-start;justify-content:center;padding:18px;overflow:auto}
+#ins .box{background:#fff;border-radius:10px;width:min(1100px,100%);padding:14px 18px 18px;border-left:4px solid var(--ink)}
+#ins .mh{display:flex;justify-content:space-between;align-items:flex-start}#ins h2{margin:0;font:700 24px "Barlow Condensed",sans-serif}
+#ins #insx{border:1px solid var(--line);background:#fff;border-radius:6px;font-size:15px;cursor:pointer;padding:2px 9px}
+#ins .verdict{margin:10px 0 4px;padding:10px 12px;border-radius:8px;font-size:13.5px;line-height:1.5}
+#ins .verdict.bull{background:#e8f6ee;color:#17603a}#ins .verdict.bear{background:#fdecef;color:#9b1c2e}#ins .verdict.mixed{background:#f1f3f6;color:#3d4556}
+#ins h3{font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.3px;margin:14px 0 4px}#ins h3 small{font:500 11.5px Inter;color:var(--muted);letter-spacing:0}
+#ins .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}#ins .g2>div{min-width:0;overflow-x:auto}
+#ins table{width:100%;border-collapse:collapse;font-size:12px}#ins td,#ins th{padding:4px 6px;border-bottom:1px solid #eef1f5;text-align:right;white-space:nowrap}
+#ins th{font:700 10px Inter;color:var(--muted)}#ins td:first-child,#ins th:first-child{text-align:left}#ins tr[data-s]{cursor:pointer}#ins tr[data-s]:hover{background:#f4f6fa}
+#ins td small{display:block;color:var(--muted);font-size:10.5px}#ins .why{white-space:normal;text-align:left;color:#3d4556;font-size:11px}
+#ins ul{margin:4px 0;padding-left:18px;line-height:1.6;font-size:12.5px;color:#3d4556}
+@media (max-width:700px){#ins{padding:6px}#ins .box{padding:10px}#ins .g2{grid-template-columns:minmax(0,1fr)}}
+header a.insbtn{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}
 #modal{position:fixed;inset:0;background:rgba(20,26,38,.45);display:none;z-index:60;align-items:center;justify-content:center;padding:18px}
 #modal .box{background:#fff;border-radius:10px;width:min(1240px,100%);max-height:94vh;overflow:auto;padding:14px 16px;border-left:4px solid var(--up)}
 .mh{display:flex;justify-content:space-between;align-items:flex-start}
@@ -161,7 +175,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
 </head>
 <body>
 <header><h1>SMART MONEY</h1><span class="sub">Every F&amp;O stock and NIFTY, BANKNIFTY, SENSEX: displacement, structure, zones and liquidity, live</span>
-  <span class="sp"></span><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
+  <span class="sp"></span><a href="#" id="insbtn" class="insbtn">💡 Insight: who is bullish, who is bearish</a><a href="#sectormap" onclick="document.querySelector('#sector-host').scrollIntoView({behavior:'smooth'});return false">Sector map ↓</a><span class="live" id="live"><span class="dot"></span>LIVE · –</span></header>
 <main>
   <div class="cards" id="cards"></div>
   <div class="swipe"><div id="stage">
@@ -176,6 +190,7 @@ button.on{background:#eef2ff;border-color:var(--blue);color:var(--blue)}
   <div class="note">Lines: every F&amp;O stock's move since the open (green above, red below), indices dashed. Waterfall: every stock now, strongest at the top; the 20 strongest and 20 weakest connect to their tiles. Hover a line, a bar, a bead or a tile to follow one stock; hover a sector to see its stocks. Click to open its chart. Displacement = move since the open ÷ a normal day's range. Prices 2-3 s behind NSE (indices every 4 s, stocks every 12 s; Sensex 15 min late). A technical screen, not advice.</div>
 </main>
 <div id="tip"></div>
+<div id="ins"><div class="box"><div class="mh"><div><h2>What the chart says now</h2><div class="muted" id="instime"></div></div><button id="insx">✕</button></div><div id="insbody"></div></div></div>
 <div id="modal"><div class="box" id="mbox">
   <div class="mh"><div><h2 id="mname"></h2><div class="muted" id="msub"></div><div style="font-size:15px;font-weight:700;margin-top:3px" id="mprice"></div></div><button id="mx">✕</button></div>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><span id="mtfs"></span><span style="width:10px"></span><span id="mlay"></span><span class="tctl"><select id="tstrat" title="Whose trades are drawn"></select><select id="texit" title="Exit rule"><option value="">Default exit</option><option value="rr15">Target 1.5R</option><option value="rr2">Target 2R</option><option value="rr3">Target 3R</option><option value="trail">Trailing stop</option><option value="eod">Hold to 15:15</option></select></span></div>
@@ -930,6 +945,64 @@ function rdraw() {
 
 window.labShow = (sym, strat, tf) => { TSTRAT = strat || "candidate"; TEXIT = ""; LAY.trades = true; MSYM = sym; MTF = tf || (isIdx(sym) ? "5m" : "1d"); $("modal").style.display = "flex"; $("tip").style.display = "none"; loadChart(); clearInterval(MQ); MQ = setInterval(liveCandle, 3000); };
 window.openChart = openChart;     // tiles and cards call it from their HTML
+
+// ---------- insight: the chart in words, from the same live data ----------
+function insight() {
+  if (!D || !D.stocks || !D.stocks.length) return `<p class="muted">The tape is still loading.</p>`;
+  const st = s => ((s.read || {}).struct) || null, sd = s => s.from_open >= 0 ? "bull" : "bear";
+  const up = D.stocks.filter(s => s.from_open > 0).length, n = D.stocks.length, br = Math.round(up / n * 100);
+  const nf = D.indices.NIFTY || {}, ns = (nf.read || {}).struct;
+  const mood = (nf.from_open || 0) > 0.15 && br >= 60 ? "bull" : (nf.from_open || 0) < -0.15 && br <= 40 ? "bear" : "mixed";
+  const say = {bull: `<b>Buyers in control.</b> NIFTY is ${pc(nf.from_open)} from its open and ${up} of ${n} F&amp;O stocks are above theirs (${br}%). Long setups move with the market; shorts fight it.`,
+               bear: `<b>Sellers in control.</b> NIFTY is ${pc(nf.from_open)} from its open and ${n - up} of ${n} F&amp;O stocks are below theirs (${100 - br}%). Short setups move with the market; longs fight it.`,
+               mixed: `<b>No clear side.</b> NIFTY is ${pc(nf.from_open)} from its open and ${up} of ${n} F&amp;O stocks are above theirs (${br}%). Moves are split, so single-stock setups are less reliable than on a one-sided day.`}[mood];
+  const nst = ns ? ` NIFTY's latest 5-minute structure break: <b>${ns.type} ${ns.dir === "bull" ? "up ↑" : "down ↓"}</b> at ${esc(ns.time)}${ns.type === "CHoCH" ? " (a change of character: the short-term trend just turned)" : ""}.` : "";
+  const why = (s, side) => {
+    const t = st(s), w = [`${Math.abs(s.disp).toFixed(1)}× a normal day's range`];
+    if (t) w.push(`${t.type} ${t.dir === "bull" ? "up" : "down"} ${t.time}${t.dir === side ? "" : " ⚠ against the move"}`);
+    if (side === "bull" && s.pdh && s.ltp > s.pdh) w.push("above yesterday's high");
+    if (side === "bear" && s.pdl && s.ltp < s.pdl) w.push("below yesterday's low");
+    return esc(w.join(" · "));
+  };
+  const strong = side => D.stocks.filter(s => sd(s) === side && Math.abs(s.disp) >= 1 && (st(s) || {}).dir === side)
+    .sort((a, b) => Math.abs(b.disp) - Math.abs(a.disp));
+  const turning = D.stocks.filter(s => Math.abs(s.disp) >= 0.5 && st(s) && st(s).dir !== sd(s)).sort((a, b) => Math.abs(b.disp) - Math.abs(a.disp));
+  const table = (rows, max) => rows.length ? `<table><tr><th>Stock</th><th>Price</th><th>Today</th><th>From open</th></tr>` + rows.slice(0, max).map(s =>
+      `<tr data-s="${esc(s.sym)}"><td><b>${esc(s.sym)}</b><small>${esc(s.sector)}</small></td><td>${Number(s.ltp).toLocaleString("en-IN")}</td>
+       <td class="${s.pct >= 0 ? "up" : "down"}">${pc(s.pct)}</td><td class="${s.from_open >= 0 ? "up" : "down"}">${pc(s.from_open)}</td></tr>
+       <tr><td colspan="4" class="why">${why(s, sd(s))}</td></tr>`).join("") + `</table>` + (rows.length > max ? `<div class="muted" style="font-size:11px;margin-top:3px">and ${rows.length - max} more</div>` : "")
+    : `<div class="muted" style="padding:8px 0">None right now.</div>`;
+  const secs = [...(D.sectors || [])], top = secs.slice(0, 3), bot = secs.slice(-3).reverse();
+  const sline = x => `<b>${esc(x.name)}</b> <span class="${x.pct >= 0 ? "up" : "down"}">${pc(x.pct)}</span> <span class="muted">(${x.up} up, ${x.down} down)</span>`;
+  const sb = strong("bull"), sr = strong("bear");
+  return `<div class="verdict ${mood}">${say}${nst}</div>
+    <h3>Sectors <small>leading and lagging today</small></h3>
+    <ul><li>Strongest: ${top.map(sline).join(" · ")}</li><li>Weakest: ${bot.map(sline).join(" · ")}</li></ul>
+    <div class="g2">
+      <div><h3 class="up">▲ Strong bullish (${sb.length}) <small>up ≥1× normal range, latest break up</small></h3>${table(sb, 12)}</div>
+      <div><h3 class="down">▼ Strong bearish (${sr.length}) <small>down ≥1× normal range, latest break down</small></h3>${table(sr, 12)}</div>
+    </div>
+    <h3>⚠ Turning (${turning.length}) <small>a sizeable move today, but the latest 5-minute break is the other way: the move may be fading</small></h3>${table(turning, 10)}
+    <h3>How to read the chart</h3>
+    <ul><li><b>Lines</b>: each F&amp;O stock's move since 09:15 (green above its open, red below); dashed lines are the indices. A fan of lines going one way = the whole market moving together.</li>
+      <li><b>Waterfall</b> (right): every stock now, strongest at the top; the 20 strongest and 20 weakest connect to the <b>tiles</b>, bigger tiles = bigger move against its normal day.</li>
+      <li><b>Displacement</b> = move since the open ÷ the stock's normal daily range: 1× means it has already moved a whole normal day.</li>
+      <li><b>BOS</b> = break of structure, the trend continuing; <b>CHoCH</b> = change of character, the 5-minute trend just turned.</li>
+      <li>In the 60-session test behind the Intraday Watchlist, only <b>strong moves (≥1×) in NIFTY's direction</b>, entered before 14:00, made money on average. "Turning" stocks are for caution, not a signal.</li></ul>
+    <div class="muted" style="font-size:11px;margin-top:8px">Click a stock to open its chart. A technical screen from the live data, not advice.</div>`;
+}
+function showInsight() {
+  $("insbody").innerHTML = insight();
+  $("instime").textContent = D ? `${D.market === "open" ? "Live" : "Market " + D.market} · ${new Date(D.time).toLocaleTimeString("en-GB", {timeZone: "Asia/Kolkata"})} IST` : "";
+  $("ins").style.display = "flex";
+}
+$("insbtn").onclick = e => { e.preventDefault(); showInsight(); };
+$("insx").onclick = () => { $("ins").style.display = "none"; };
+$("ins").onclick = e => {
+  if (e.target.id === "ins") { $("ins").style.display = "none"; return; }
+  const tr = e.target.closest("tr[data-s]");
+  if (tr) { $("ins").style.display = "none"; openChart(tr.dataset.s); }
+};
 </script>
 </body>
 </html>

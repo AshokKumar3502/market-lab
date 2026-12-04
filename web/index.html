@@ -14,13 +14,22 @@ html,body{margin:0;background:#edf0f3}
 #disc{position:sticky;top:0;z-index:50;background:#fff7e0;border-bottom:1px solid #f1d58a;color:#6b4e00;font:12px Inter,system-ui,sans-serif;padding:7px 22px;text-align:center}
 @media (max-width:700px){#disc{position:static;font-size:10.5px;padding:6px 10px}.divider{margin:8px 10px 6px}}
 #boot{font:13px Inter,system-ui,sans-serif;color:#6b7487;padding:40px;text-align:center}
+/* dark mode: the parts and their charts draw ~500 fixed colours, so the whole page is inverted and the hues turned
+   back (green stays green, red stays red) instead of a second palette per part */
+html.dark{filter:invert(.9) hue-rotate(180deg)}
+#theme{position:fixed;right:14px;bottom:14px;z-index:70;width:40px;height:40px;border-radius:50%;border:1px solid #c9d0da;background:#fff;
+  color:#141a26;font:18px/38px system-ui,sans-serif;text-align:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:0}
 </style>
+<script>   // before the page draws, so it never flashes light: the saved choice, else the phone's / computer's setting
+  if (localStorage.theme ? localStorage.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.classList.add("dark");
+</script>
 </head>
 <body>
 <!-- Each part keeps its own styles and code inside its own shadow root, so the two never clash
      and more parts can be added below the same way. -->
 <div id="disc"><b>Educational software · not investment advice.</b> Everything on this page is computed on your own computer from public data. Patterns and backtests are not recommendations. You are responsible for your own trades.</div>
 <div id="boot">Loading the dashboard…</div>
+<button id="theme" title="Dark / light" aria-label="Switch dark or light mode"></button>
 <div class="section" id="intraday-host"></div>
 <div class="divider"></div>
 <div class="section" id="smart-host"></div>
@@ -48,6 +57,10 @@ async function mount(hostId, url) {
   }});
   code.forEach(c => new Function("document", c)(scoped));
 }
+const themeBtn = document.getElementById("theme");
+const themeIcon = () => { const d = document.documentElement.classList.contains("dark"); themeBtn.textContent = d ? "☀" : "☾"; themeBtn.setAttribute("aria-pressed", d); };
+themeBtn.onclick = () => { localStorage.theme = document.documentElement.classList.toggle("dark") ? "dark" : "light"; themeIcon(); };
+themeIcon();
 (async () => {
   await mount("intraday-host", "/intraday.html");
   document.getElementById("boot").remove();

@@ -2,9 +2,9 @@
 #
 # Market hours: the live views (Smart Money, sector map, stocks, intraday watchlist) are rebuilt from Yahoo
 # prices and published; each run starts the next as it ends, so the site refreshes every ~2-3 minutes. The
-# After the close the last run starts wake.yml, which starts the next morning's chain at 09:16 IST; the schedule
+# After the close the last run starts wake.yml, which starts the 18:30 full rebuild and the next morning's chain; the schedule
 # below only restarts it if that ever breaks (GitHub runs schedules late or skips them).
-# Evening 18:30 IST: fresh daily data, the swing backtest, every stock's daily chart.
+# Evening 18:30 IST (started by wake.yml): fresh daily data, the swing backtest, every stock's daily chart.
 # Data between runs lives in the Actions cache (private to this repo).
 name: Site
 
@@ -13,7 +13,6 @@ on:
     - cron: "45,50,55 3 * * 1-5"   # 09:15 - 09:25 IST
     - cron: "*/5 4-9 * * 1-5"      # 09:30 - 15:25 IST
     - cron: "0,5,10 10 * * 1-5"    # 15:30 - 15:40 IST
-    - cron: "0 13 * * 1-5"         # 18:30 IST  evening: full rebuild
   workflow_dispatch:
     inputs:
       full:
@@ -39,7 +38,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     env:
-      FULL: ${{ inputs.full || github.event.schedule == '0 13 * * 1-5' }}
+      FULL: ${{ inputs.full || false }}
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
@@ -89,5 +88,5 @@ jobs:
           if python -c "import sys; from sm import market as M; sys.exit(0 if M.is_open() else 1)"; then
             gh workflow run site.yml --ref main -R "$GITHUB_REPOSITORY" && echo "next refresh started"
           else
-            gh workflow run wake.yml --ref main -R "$GITHUB_REPOSITORY" && echo "market closed: wake.yml starts the next morning's refresh"
+            gh workflow run wake.yml --ref main -R "$GITHUB_REPOSITORY" && echo "market closed: wake.yml starts the evening or next morning run"
           fi

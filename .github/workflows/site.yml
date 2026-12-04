@@ -1,8 +1,8 @@
 # The hosted dashboard on GitHub Pages, rebuilt on GitHub's servers (free for public repositories).
 #
-# Market hours: every 5 minutes (GitHub's shortest schedule) from 09:15 to 15:40 IST, the live views (Smart
-# Money, sector map, stocks) are rebuilt from Yahoo prices and published. A run takes ~1-2 minutes and GitHub
-# may start a scheduled run late or skip one when busy, so expect a refresh every 5-10 minutes.
+# Market hours: the live views (Smart Money, sector map, stocks, intraday watchlist) are rebuilt from Yahoo
+# prices and published; each run starts the next as it ends, so the site refreshes every ~2-3 minutes. The
+# schedule below (09:15-15:40 IST) only starts or restarts that chain: GitHub runs it late or skips it.
 # Evening 18:30 IST: fresh daily data, the swing backtest, every stock's daily chart.
 # Data between runs lives in the Actions cache (private to this repo).
 name: Site
@@ -21,6 +21,7 @@ on:
         default: false
 
 permissions:
+  actions: write      # each market-hours run starts the next one (GitHub's schedule alone runs late or not at all)
   contents: read
   pages: write
   id-token: write
@@ -78,3 +79,14 @@ jobs:
           path: data/site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+      - name: Start the next refresh while the market is open
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python -c "import sys; from sm import market as M; sys.exit(0 if M.is_open() else 1)"; then
+            gh workflow run site.yml --ref main -R "$GITHUB_REPOSITORY" && echo "next refresh started"
+          else
+            echo "market closed: no next refresh"
+          fi

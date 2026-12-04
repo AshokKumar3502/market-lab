@@ -1,9 +1,10 @@
 """Replay the intraday watchlist rules (sm/intraday.py) on the last ~60 sessions of Yahoo 5-minute bars, every F&O
 stock, and record each pick with what was known when it appeared, then how it ended: stop or target first (both in
-one bar counts as the stop), else out at 15:15. Writes data/intraday_bt.csv for research.
+one bar counts as the stop), else out at 15:15. Writes data/intraday_signals.csv for research.
     python ipv4_run.py sm.intraday_backtest
 Close to the live list, not identical: live bars come from 1-minute closes and the live list adds the rest-of-site
-points to the ranking; here those signals are recorded as columns instead (dma50, m1, nifty_*) so they can be tested."""
+points to the ranking; here those signals, and more the site shows (volume, VWAP, opening range, sector trend and rank, 52-week levels),
+are recorded as columns instead so they can be tested, with the R of other targets (R_1, R_1.5, R_3, R_none)."""
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -24,7 +25,7 @@ def five(y):
     d = M.get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(y)}?interval=5m&range=60d")["chart"]["result"][0]
     q = d["indicators"]["quote"][0]
     idx = pd.to_datetime(d["timestamp"], unit="s", utc=True).tz_convert(M.IST)
-    return pd.DataFrame({k: q[k] for k in ("open", "high", "low", "close")}, index=idx).dropna()
+    return pd.DataFrame({k: q[k] for k in ("open", "high", "low", "close", "volume")}, index=idx).dropna(subset=["close"])
 
 
 def struct_dirs(db):
@@ -47,7 +48,7 @@ def days_of(sym, y):
     except Exception:
         return sym, {}
     d.index = [t.tz_convert(M.IST).date() for t in d.index]
-    out = {}
+    out, cumv = {}, []                 # cumv: earlier sessions' running volume, for relative volume
     for day, db in f.groupby(f.index.date):
         past = d[d.index < day]
         if len(db) < 70 or len(past) < 60:
@@ -59,9 +60,21 @@ def days_of(sym, y):
         db["pct"] = (db["close"] / prev - 1) * 100
         db["disp"] = db["fo"] / rng
         db["dir"] = struct_dirs(db)
+        v = db["volume"].fillna(0).values
+        cv = np.cumsum(v)
+        ref = [c for c in cumv[-10:] if len(c) == len(cv)]
+        db["rvol"] = cv / np.mean(ref, axis=0) if len(ref) >= 5 else np.nan
+        cumv.append(cv)
+        tp = (db["high"] + db["low"] + db["close"]) / 3
+        db["vwap"] = np.where(cv > 0, np.cumsum(tp.values * v) / np.where(cv > 0, cv, 1), db["close"])
+        db["hi_sofar"], db["lo_sofar"] = db["high"].cummax(), db["low"].cummin()
         db.attrs = {"pdh": float(past["high"].iloc[-1]), "pdl": float(past["low"].iloc[-1]), "prev": prev,
                     "gap": (opn / prev - 1) * 100, "dma50": float(past["close"].iloc[-50:].mean()),
-                    "dma200": float(past["close"].iloc[-200:].mean()), "m1": float(past["close"].iloc[-1] / past["close"].iloc[-22] - 1) * 100}
+                    "dma200": float(past["close"].iloc[-200:].mean()), "m1": float(past["close"].iloc[-1] / past["close"].iloc[-22] - 1) * 100,
+                    "w1": float(past["close"].iloc[-1] / past["close"].iloc[-6] - 1) * 100,
+                    "d1": float(past["close"].iloc[-1] / past["close"].iloc[-2] - 1) * 100,
+                    "hi52": float(past["high"].iloc[-250:].max()), "lo52": float(past["low"].iloc[-250:].min()),
+                    "orh": float(db["high"].iloc[:3].max()), "orl": float(db["low"].iloc[:3].min())}
         out[day] = db.reset_index(names="t")
     return sym, out
 
@@ -75,9 +88,20 @@ def trade(db, i, side, stop, target):
         hi, lo = float(db["high"].iloc[j]), float(db["low"].iloc[j])
         if (lo <= stop) if sg > 0 else (hi >= stop):
             return "stop", stop
-        if (hi >= target) if sg > 0 else (lo <= target):
+        if target is not None and ((hi >= target) if sg > 0 else (lo <= target)):
             return "target", target
     return "close", float(db["close"].iloc[-1])
+
+
+def other_exits(db, i, side, stop):
+    """R for other targets (1, 1.5, 3 x the risk, or none: stop or 15:15)."""
+    sg, entry = (1 if side == "long" else -1), float(db["close"].iloc[i])
+    risk = abs(entry - stop)
+    out = {}
+    for k in (1, 1.5, 3, None):
+        _, px = trade(db, i, side, stop, None if k is None else entry + sg * k * risk)
+        out[f"R_{k or 'none'}"] = round(sg * (px - entry) / risk, 3)
+    return out
 
 
 def main():
@@ -96,6 +120,8 @@ def main():
             t = nf["t"].iloc[i]
             at = {s: db.iloc[i] for s, db in today.items() if i < len(db) and db["t"].iloc[i] == t}
             sec = pd.Series({s: r["pct"] for s, r in at.items()}).groupby(pd.Series(sector)).mean()
+            sec_rank = sec.rank(ascending=False)
+            sec_w1 = pd.Series({s: today[s].attrs["w1"] for s in at}).groupby(pd.Series(sector)).mean()
             for side, sg in (("long", 1), ("short", -1)):
                 cands = []
                 for s, r in at.items():
@@ -132,11 +158,19 @@ def main():
                                  "beyond": beyond, "pct": round(r["pct"], 2), "fo": round(r["fo"], 2), "gap": round(a["gap"], 2),
                                  "sector_pct": round(sec.get(sector[s], 0), 2), "with_dma50": sg * (entry - a["dma50"]) > 0,
                                  "with_m1": sg * a["m1"] > 0, "nifty_fo": round(nf["fo"].iloc[i], 2), "nifty_dir": int(nf["dir"].iloc[i]),
-                                 "nifty_200": nf["close"].iloc[i] > na["dma200"]})
+                                 "nifty_200": nf["close"].iloc[i] > na["dma200"],
+                                 "rvol": round(float(r["rvol"]), 2) if r["rvol"] == r["rvol"] else None,
+                                 "with_vwap": sg * (entry - r["vwap"]) > 0, "orb": entry > a["orh"] if sg > 0 else entry < a["orl"],
+                                 "rs": round(sg * (r["fo"] - nf["fo"].iloc[i]), 2),
+                                 "sec_rank": int(sec_rank[sector[s]]) if sg > 0 else int(len(sec) + 1 - sec_rank[sector[s]]),
+                                 "with_sec_w1": sg * sec_w1.get(sector[s], 0) > 0, "with_w1": sg * a["w1"] > 0, "with_d1": sg * a["d1"] > 0,
+                                 "near52": entry >= 0.95 * a["hi52"] if sg > 0 else entry <= 1.05 * a["lo52"],
+                                 "day_pos": round(((entry - r["lo_sofar"]) if sg > 0 else (r["hi_sofar"] - entry)) / max(r["hi_sofar"] - r["lo_sofar"], 1e-9), 2),
+                                 "nifty_abs": round(abs(nf["fo"].iloc[i]), 2), **other_exits(db, i, side, stop)})
         print(day, len(rows), flush=True)
     out = pd.DataFrame(rows)
-    out.to_csv(M.DATA / "intraday_bt.csv", index=False)
-    print(f"{len(out)} picks -> {M.DATA / 'intraday_bt.csv'}")
+    out.to_csv(M.DATA / "intraday_signals.csv", index=False)
+    print(f"{len(out)} picks -> {M.DATA / 'intraday_signals.csv'}")
 
 
 if __name__ == "__main__":

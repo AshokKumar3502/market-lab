@@ -32,6 +32,8 @@ tr.cf td{text-align:left;font:500 10.5px Inter;padding-top:2px;white-space:norma
 .score{font:700 10px Inter;color:var(--muted);margin-left:6px}
 .nw{display:block;color:#3d4556;margin-top:2px}.nw a{color:inherit}.nw i{font-style:normal;font-weight:700;font-size:9.5px;border:1px solid currentColor;border-radius:3px;padding:0 4px;margin-right:4px}
 .empty{color:var(--muted);font-size:12px;padding:14px 4px}
+.card.trades{margin-top:12px;border-top:4px solid var(--ink)}
+.trades td:nth-child(2),.trades th:nth-child(2){text-align:left;font-family:Inter}.trades td:nth-child(2) span{display:block;color:var(--muted);font-size:10.5px}
 details{margin-top:10px;font-size:12px;color:#3d4556}summary{cursor:pointer;color:var(--muted)}
 details ul{margin:6px 0;padding-left:18px;line-height:1.55}
 </style>
@@ -41,15 +43,17 @@ details ul{margin:6px 0;padding-left:18px;line-height:1.55}
   <div class="top">
     <div>
       <h1>Intraday Watchlist</h1>
-      <div class="sub">F&amp;O stocks whose move today meets fixed rules (Smart Money), long and short, then checked against the rest of the site:
-        the Swing Lab's market filter and setups, the Sector Map's trends, each stock's own trend and its latest news.
-        <b class="up">Green</b> agrees with the trade, <b class="down">red</b> contradicts it; the points re-rank the list.
-        Stop at the 30-minute swing, target 2&times; the risk. Screening rules, not recommendations: not backtested, and they do not know
-        your capital or risk. Prices are Yahoo's, a few seconds behind NSE; the hosted site republishes about every 5 minutes.</div>
+      <div class="sub">F&amp;O stocks moving strongly with NIFTY today, by rules tested on 60 sessions of 5-minute prices
+        (in that replay: profitable after charges, still losing about 4 trades in 10 and 1 day in 3). <b>Today's trades</b> are the day's
+        first 2 picks, which did best in the replay. The checks from the rest of the site (<b class="up">green</b> agrees,
+        <b class="down">red</b> contradicts) and the news are shown for reading; none of them predicted the result.
+        Stop at the 30-minute swing, target 2&times; the risk. Screening rules, not recommendations: past results do not promise future ones,
+        and the rules do not know your capital or risk. Prices are Yahoo's, a few seconds behind NSE; the hosted site republishes about every 5 minutes.</div>
     </div>
     <div class="badge" id="idstamp">loading…</div>
   </div>
   <div class="note" id="idnote" style="display:none"></div>
+  <div class="card trades"><h3>Today's trades <span class="muted" style="font:500 12px Inter">the day's first 2 picks, held to stop, target or 15:15</span></h3><div id="idtrades"></div></div>
   <div class="grid">
     <div class="card long"><h3 class="up">Long setups</h3><div id="idlong"></div></div>
     <div class="card short"><h3 class="down">Short setups</h3><div id="idshort"></div></div>
@@ -70,6 +74,14 @@ function table(rows, side) {
       <tr class="cf"><td colspan="7">${(p.confirm || []).map(c => `<span class="c ${c.pts > 0 ? "p" : "m"}">${c.pts > 0 ? "+" : "−"} ${esc(c.text)}</span>`).join("")}
         ${p.news ? `<span class="nw"><i>${esc(p.news.tag)}</i>${new Date(p.news.time).toLocaleDateString("en-IN", {day: "numeric", month: "short"})} · ${/^https:\/\//.test(p.news.link || "") ? `<a href="${esc(p.news.link)}" target="_blank" rel="noopener">${esc(p.news.title)}</a>` : esc(p.news.title)} <span class="muted">${esc(p.news.source)}</span></span>` : ""}</td></tr>`).join("") + `</table>`;
 }
+function trades(rows) {
+  if (!rows.length) return `<div class="empty">No trade yet today: the first 2 picks after 09:30 IST appear here.</div>`;
+  return `<table><tr><th>Time</th><th>Stock</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Now</th><th>Status</th><th>R</th><th>P&amp;L (100 sh)</th></tr>` +
+    rows.map(t => `<tr><td>${esc(t.time)}</td><td><b>${esc(t.sym)}</b><span>${esc(t.name)}</span></td><td class="${t.side === "long" ? "up" : "down"}">${esc(t.side)}</td>
+      <td>${f2(t.entry)}</td><td class="down">${f2(t.stop)}</td><td class="up">${f2(t.target)}</td><td>${f2(t.now)}</td><td>${esc(t.status)}</td>
+      <td class="${t.R >= 0 ? "up" : "down"}">${t.R == null ? "–" : (t.R > 0 ? "+" : "") + t.R}</td>
+      <td class="${t.pnl100 >= 0 ? "up" : "down"}">${t.pnl100 == null ? "–" : (t.pnl100 < 0 ? "−₹" : "₹") + Math.abs(t.pnl100).toLocaleString("en-IN")}</td></tr>`).join("") + `</table>`;
+}
 async function idload() {
   try {
     const d = await (await fetch("/api/intraday")).json();
@@ -79,11 +91,12 @@ async function idload() {
     document.getElementById("idstamp").textContent = `${t} IST · market ${d.market} · NIFTY ${sg(n.pct)}${n.struct ? " · structure " + n.struct : ""}`;
     const note = document.getElementById("idnote");
     note.style.display = d.note ? "block" : "none"; note.textContent = d.note || "";
+    document.getElementById("idtrades").innerHTML = trades(d.trades || []);
     document.getElementById("idlong").innerHTML = table(d.long || [], "long");
     document.getElementById("idshort").innerHTML = table(d.short || [], "short");
     const r = d.rules || {};
     document.getElementById("idrules").innerHTML = `<b>Long</b><ul>${(r.long || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
-      <b>Short</b><ul>${(r.short || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><b>Ranking</b><ul><li>${esc(r.rank)}</li></ul>`;
+      <b>Short</b><ul>${(r.short || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><b>Ranking</b><ul><li>${esc(r.rank)}</li></ul><b>Today's trades</b><ul><li>${esc(r.trades)}</li></ul>`;
   } catch (e) {
     document.getElementById("idstamp").textContent = "watchlist not available yet";
   }

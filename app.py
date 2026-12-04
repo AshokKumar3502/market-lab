@@ -16,6 +16,7 @@ import pandas as pd
 
 from sm import feed as F
 from sm import intraday as ID
+from sm import market as SMM
 from sx import live as L
 from sx import market as M
 from sx import news as N
@@ -369,12 +370,21 @@ def intraday_view():
             add(sg > 0, 0.5, f"Swing Lab long setup ({swing_long[r['sym']]})")
         return out
 
-    w = ID.build(F.snapshot(paths=False), confirm=confirm)
+    snap = F.snapshot(paths=False)
+    w = ID.build(snap, confirm=confirm)
     for p in w["long"] + w["short"]:
         name = (U.U["cls"].get(p["sym"]) or {}).get("name") or p.get("name") or p["sym"]
         word = name.split()[0].lower()      # the search also matches the bare symbol ("Fortis"): keep headlines naming the company
         p["news"] = next((h for h in N.stock(p["sym"], name) if word in h["title"].lower() or p["sym"].lower() in h["title"].lower()), None)
+    with TRADE_LOCK:                        # the day's first picks, kept in data/ (the hosted site's cache keeps it between runs)
+        f = SMM.DATA / "intraday_log.json"
+        log = json.loads(f.read_text()) if f.exists() else {}
+        w["trades"] = ID.day_trades(w, log, SMM.now_ist().date(), {r["sym"]: r for r in snap.get("stocks", [])}, SMM.minute_now())
+        f.write_text(json.dumps(log))
     return w
+
+
+TRADE_LOCK = threading.Lock()
 
 
 def search(q):

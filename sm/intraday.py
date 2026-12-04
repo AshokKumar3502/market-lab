@@ -10,14 +10,18 @@ RULES = {
     "short": ["NIFTY is down from its open", "down from the open by at least 1x its normal daily range",
               "latest structure break is bearish", "its sector is down today", "stop (30-minute swing high) 0.5% to 2% above the price",
               "entries before 14:00 IST only"],
-    "rank": "strongest move first (displacement), +0.5 when beyond yesterday's high / low, plus or minus the points from "
-            "the rest of the site (each one shown under the stock); at most 2 per sector, 5 per side",
+    "rank": "strongest move first (displacement), +0.5 when beyond yesterday's high / low; at most 2 per sector, 5 per side. "
+            "The checks from the rest of the site are shown for information: in the replay none of them predicted the result",
+    "trades": "Today's trades: the first 2 picks of the day, kept with their stop and target until 15:15. In the replay the "
+              "first two did better than later picks and kept the worst day near -2R (all picks: -11.6R)",
 }
 # From the 60-session replay (sm/intraday_backtest.py, Sep-Dec 2026): picks against NIFTY's move, moves under 1x the
 # normal range, stops nearer than 0.5% and entries from 14:00 lost on average in both halves of the data.
 # A stop farther than 2% is too much for a day trade.
 MIN_DISP, MIN_RISK_PCT, MAX_RISK_PCT, PER_SIDE, PER_SECTOR, SWING_BARS = 1.0, 0.5, 2.0, 5, 2, 6
 LAST_ENTRY_MIN = 285      # 14:00 IST, in minutes since 09:15
+MAX_TRADES = 2            # the day's first picks only: later ones did worse and stacked losses on reversal days
+EXIT_MIN = 360            # 15:15 IST
 
 
 def _pick(r, side, sector_pct):
@@ -44,7 +48,8 @@ def _pick(r, side, sector_pct):
 
 def build(snap, minute=None, confirm=None):
     """The watchlist from a feed.snapshot(). minute = minutes since 09:15 IST (None: take it from the clock).
-    confirm(row, side) -> [{"pts", "text"}]: evidence from elsewhere; its points add to the ranking score."""
+    confirm(row, side) -> [{"pts", "text"}]: evidence from elsewhere, shown with each pick; it does not change the
+    ranking (in the 60-session replay none of these checks predicted the result)."""
     if minute is None:
         from . import market as M
         minute = M.minute_now()
@@ -68,8 +73,8 @@ def build(snap, minute=None, confirm=None):
             continue
         picks = list(filter(None, (_pick(r, side, sector_pct) for r in rows.values())))
         for p in picks:
+            p["side"] = side
             p["confirm"] = confirm(rows[p["sym"]], side) if confirm else []
-            p["score"] = round(p["score"] + sum(c["pts"] for c in p["confirm"]), 2)
         picks.sort(key=lambda p: -p["score"])
         per = {}
         for p in picks:
@@ -78,6 +83,37 @@ def build(snap, minute=None, confirm=None):
                 per[p["sector"]] = per.get(p["sector"], 0) + 1
     if snap.get("market") != "open":
         out["note"] = "Market closed: this is the list as the last session ended, for review, not for trading now."
+    return out
+
+
+def day_trades(w, log, today, rows, minute):
+    """Keep the day's first MAX_TRADES picks in log ({date: [trade]}) and say where each stands now.
+    w: build()'s watchlist; rows: {sym: feed.snapshot() stock row} (its 5-minute bars, from 09:15); minute since 09:15."""
+    trades = log.setdefault(str(today), [])
+    if w.get("market") == "open" and 15 <= minute < LAST_ENTRY_MIN:
+        have = {(t["sym"], t["side"]) for t in trades}
+        for p in w["long"] + w["short"]:                     # strongest first
+            if len(trades) < MAX_TRADES and (p["sym"], p["side"]) not in have:
+                trades.append({k: p[k] for k in ("sym", "name", "sector", "side", "entry", "stop", "target", "risk_pct")}
+                              | {"bar": minute // 5, "time": f"{(555 + minute) // 60:02d}:{(555 + minute) % 60:02d}"})
+    out = []
+    for t in trades:
+        r, sg = rows.get(t["sym"]) or {}, (1 if t["side"] == "long" else -1)
+        risk, status, px = abs(t["entry"] - t["stop"]), "open", r.get("ltp")
+        for k, (o, h, lo, c) in enumerate(r.get("bars") or []):
+            if k <= t["bar"]:
+                continue
+            if k >= EXIT_MIN // 5:                            # out at 15:15
+                status, px = "closed 15:15", o
+                break
+            if (lo <= t["stop"]) if sg > 0 else (h >= t["stop"]):
+                status, px = "stop hit", t["stop"]
+                break
+            if (h >= t["target"]) if sg > 0 else (lo <= t["target"]):
+                status, px = "target hit", t["target"]
+                break
+        R = round(sg * (px - t["entry"]) / risk, 2) if px and risk else None
+        out.append({**t, "status": status, "now": px, "R": R, "pnl100": round(sg * (px - t["entry"]) * 100) if px else None})
     return out
 
 
@@ -101,8 +137,15 @@ if __name__ == "__main__":
     assert a["stop"] == 101.5 and a["target"] == round(102.8 + 2 * (102.8 - 101.5), 2), a
     assert ws["short"][0]["stop"] == 99.0 and ws["short"][0]["target"] < 98.0
     assert build(snap, minute=5)["long"] == [] and build(snap, minute=290)["long"] == []   # before 09:30, after 14:00
-    # evidence from the rest of the site re-ranks: C (strongest move) is contradicted, so A leads
+    # evidence from the rest of the site is shown, not ranked on
     against = lambda r, side: [{"pts": -2.0, "text": "below its 50-day average"}] if r["sym"] == "C" else []
     w2 = build(snap, minute=60, confirm=against)
-    assert [p["sym"] for p in w2["long"]] == ["A", "C"] and w2["long"][0]["confirm"] == [], w2["long"]
+    assert [p["sym"] for p in w2["long"]] == ["C", "A"] and w2["long"][0]["confirm"][0]["pts"] == -2.0, w2["long"]
+    # today's trades: the first 2 picks, kept; A's later bar reaches its target (105.4), C stays open
+    log, rows = {}, {r["sym"]: r for r in snap["stocks"]}
+    t1 = day_trades(w, log, "d", rows, 15)                                # 09:30, entry bar 3
+    assert [(t["sym"], t["status"]) for t in t1] == [("C", "open"), ("A", "open")], t1
+    rows["A"] = {**rows["A"], "bars": up + [[102.8, 103, 102.7, 102.9], [102.9, 105.6, 102.8, 105.5]], "ltp": 105.5}
+    t2 = day_trades(build(down, minute=70), log, "d", rows, 70)          # later picks do not join
+    assert [(t["sym"], t["status"], t["R"]) for t in t2] == [("C", "open", 0.0), ("A", "target hit", 2.0)], t2
     print("ok:", [(p["sym"], p["entry"], p["stop"], p["target"]) for p in w["long"] + ws["short"]])

@@ -1,0 +1,38 @@
+# Starts the hosted site's market-hours refresh every morning without relying on GitHub's schedule (which ran
+# late or not at all). The last site run after the close starts this; it waits until 09:16 IST on the next
+# weekday and starts site.yml. A job may run at most 6 hours, so a longer wait hands over to a fresh copy of
+# itself. On an NSE holiday the site run sees the market closed and starts this again for the next day.
+name: Wake
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: wake
+  cancel-in-progress: true     # only the newest waiter is kept
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Wait for the next market morning, then start the site refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          s=$(python3 -c "
+          import datetime as D
+          now = D.datetime.now(D.timezone(D.timedelta(hours=5, minutes=30)))
+          t = now.replace(hour=9, minute=16, second=0, microsecond=0)
+          t += D.timedelta(days=t <= now)
+          while t.weekday() >= 5: t += D.timedelta(days=1)
+          print(int((t - now).total_seconds()))")
+          echo "next market morning in $((s / 60)) minutes"
+          if [ "$s" -gt 20700 ]; then
+            sleep 20700 && gh workflow run wake.yml -R "$GITHUB_REPOSITORY" && echo "handed over to a fresh waiter"
+          else
+            sleep "$s" && gh workflow run site.yml -R "$GITHUB_REPOSITORY" && echo "site refresh started"
+          fi

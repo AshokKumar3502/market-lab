@@ -22,7 +22,7 @@ on:
 
 permissions:
   actions: write      # each market-hours run starts the next one (GitHub's schedule alone runs late or not at all)
-  contents: read
+  contents: write     # only to create each run's own commit object for Pages (no branch changes)
   pages: write
   id-token: write
 
@@ -78,17 +78,20 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: data/site
-      # Not actions/deploy-pages: it labels every deploy with the commit id, and GitHub Pages treats a second deploy
-      # with the same label as done ("success") while it keeps serving the old copy (seen 8 Dec 2026). A label per
-      # run makes every refresh go live.
+      # Not actions/deploy-pages: it labels every deploy with the branch's commit id, and since 8 Dec 2026 GitHub Pages
+      # answers a second deploy of the same commit with "success" but keeps serving the old copy. Pages also only accepts
+      # a real commit id as the label, so each run makes its own commit object (same files, on no branch) and uses that.
       - name: Publish to GitHub Pages
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
         run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          ver=$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/commits" -f message="site refresh, run $GITHUB_RUN_ID"                 -f tree="$tree" -f "parents[]=$GITHUB_SHA" --jq .sha)
+          echo "version $ver"
           oidc=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)
           echo "id token: ${#oidc} characters"
-          body=$(jq -n --argjson a "$ARTIFACT_ID" --arg v "$GITHUB_SHA" --arg o "$oidc" \
+          body=$(jq -n --argjson a "$ARTIFACT_ID" --arg v "$ver" --arg o "$oidc" \
                  '{artifact_id: $a, pages_build_version: $v, oidc_token: $o}')
           resp=$(curl -sS -o resp.json -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
                  -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages/deployments" -d "$body")

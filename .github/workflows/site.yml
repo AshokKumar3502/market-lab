@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 75
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: https://ashokkumar3502.github.io/market-lab/
     env:
       FULL: ${{ inputs.full || false }}
       PYTHONUTF8: "1"
@@ -74,11 +74,30 @@ jobs:
           key: data-${{ github.run_id }}
 
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - id: upload
+        uses: actions/upload-pages-artifact@v3
         with:
           path: data/site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      # Not actions/deploy-pages: it labels every deploy with the commit id, and GitHub Pages treats a second deploy
+      # with the same label as done ("success") while it keeps serving the old copy (seen 8 Dec 2026). A label per
+      # run makes every refresh go live.
+      - name: Publish to GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          oidc=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/pages/deployments" -F artifact_id="$ARTIFACT_ID"                -f pages_build_version="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -f oidc_token="$oidc" --jq .id)
+          echo "deployment $id"
+          for i in $(seq 120); do
+            s=$(gh api "repos/$GITHUB_REPOSITORY/pages/deployments/$id" --jq .status)
+            case "$s" in
+              succeed) echo "live"; exit 0 ;;
+              *fail*|*error*|*lost*|*cancel*) echo "deploy $s"; exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "deploy still $s after 10 minutes"; exit 1
 
       - name: Start the next refresh while the market is open
         if: always()

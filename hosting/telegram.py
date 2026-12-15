@@ -94,7 +94,7 @@ def main():
     picks = new_setups(w, sent)
     for p, side, n in picks:
         api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
-    sent = {d: v for d, v in sent.items() if d >= sorted(sent)[-5]}      # keep the last few days only
+    sent = {d: sent[d] for d in sorted(sent)[-5:]}                     # keep the last few days only
     f.write_text(json.dumps(sent))
     print(f"telegram: {len(picks)} new setup(s) sent")
 

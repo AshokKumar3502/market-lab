@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import market as M
 from . import smc
+from . import upstox
 
 SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
 INDICES = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
@@ -87,6 +88,16 @@ def spark(symbols):
 
 
 def fetch(ysyms):
+    if upstox.token():                      # the hosted live-alert job: Upstox first, Yahoo for whatever it missed
+        try:
+            got = upstox.fetch(ysyms)
+            GOT.update(got)
+            STATE["errors"], STATE["source"] = 0, "upstox"
+            ysyms = [y for y in ysyms if y not in got]
+        except Exception as e:
+            if STATE.get("source") != f"yahoo ({e})":
+                print(f"feed: Upstox failed, using Yahoo: {str(e)[:200]}", flush=True)
+            STATE["source"] = f"yahoo ({e})"
     for i in range(0, len(ysyms), 20):
         try:
             GOT.update(spark(ysyms[i:i + 20]))

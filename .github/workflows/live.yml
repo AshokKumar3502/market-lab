@@ -1,0 +1,52 @@
+# Live Telegram alerts (hosting/live.py): one job from 09:16 to 14:01 IST sends each new intraday setup within
+# seconds, with Upstox prices. Started by wake.yml in the morning; a site run starts it again if it is not running
+# during the session. While it runs the site runs only publish the alerts.
+name: Live alerts
+
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "Only check the Upstox token (prints NIFTY and two stocks)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write     # alerts.json on the "alerts" branch: what was sent, shared with the site runs
+
+concurrency:
+  group: live
+  cancel-in-progress: false     # a second start waits, then finds the session already covered
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: live-${{ github.run_id }}
+          restore-keys: data-
+
+      - name: Send setups as they appear
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python ${{ inputs.check && '-m sm.upstox' || 'hosting/live.py' }}

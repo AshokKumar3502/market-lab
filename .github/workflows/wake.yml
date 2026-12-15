@@ -41,4 +41,5 @@ jobs:
             sleep "$s" && gh workflow run site.yml -R "$GITHUB_REPOSITORY" -f full=true && echo "evening full rebuild started"
           else
             sleep "$s" && gh workflow run site.yml -R "$GITHUB_REPOSITORY" && echo "morning refresh started"
+            gh workflow run live.yml -R "$GITHUB_REPOSITORY" && echo "live alerts started"
           fi

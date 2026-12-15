@@ -1,10 +1,12 @@
 """Send the Intraday Watchlist's new long and short setups to Telegram, once per stock and side per day.
-Reads the watchlist hosting/build.py just saved (data/site/api/intraday.json); remembers what it sent in
-data/telegram_sent.json (the Actions cache keeps it between runs).
+In market hours hosting/live.py sends within seconds; after each site build this sends only if the live job is not
+running (a fallback). What was sent is kept in alerts.json on the repo's "alerts" branch, shared by both
+(data/telegram_sent.json and telegram_log.json on a local run).
     TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... python hosting/telegram.py
 Without TELEGRAM_CHAT_ID it uses the chat that last sent /start to the bot, and saves it in data/telegram_chat.json.
 Nothing is sent without TELEGRAM_BOT_TOKEN, or when the market is not open.
     python hosting/telegram.py --check     # self-check of the message text, sends nothing"""
+import base64
 import html
 import json
 import os
@@ -15,6 +17,7 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 SITE = "https://ashokkumar3502.github.io/market-lab/"
+STATE = {}
 
 
 def api(token, method, **params):
@@ -70,38 +73,82 @@ def new_setups(w, sent):
     return out
 
 
-def main():
+def state():
+    """(sent, log) shared by the live job and the site runs: alerts.json on the repo's "alerts" branch, so neither
+    sends what the other already sent. Without GITHUB_TOKEN (a local run): the files in data/."""
+    repo, gh = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
+    if repo and gh:
+        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/contents/alerts.json?ref=alerts",
+                                     headers={"Authorization": f"Bearer {gh}", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.loads(r.read())
+        STATE["sha"] = d["sha"]
+        s = json.loads(base64.b64decode(d["content"]))
+        return s.get("sent", {}), s.get("log", [])
+    f, lf = DATA / "telegram_sent.json", DATA / "telegram_log.json"
+    return (json.loads(f.read_text()) if f.exists() else {}), (json.loads(lf.read_text()) if lf.exists() else [])
+
+
+def save_state(sent, log):
+    sent = {d: sent[d] for d in sorted(sent)[-5:]}                     # keep the last few days only
+    log = [a for a in log if (a["time"] or "")[:10] >= min(sent, default="")][-500:]
+    repo, gh = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
+    if repo and gh:
+        body = json.dumps({"message": "alerts", "branch": "alerts", "sha": STATE["sha"],
+                           "content": base64.b64encode(json.dumps({"sent": sent, "log": log}).encode()).decode()}).encode()
+        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/contents/alerts.json", data=body, method="PUT",
+                                     headers={"Authorization": f"Bearer {gh}", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            STATE["sha"] = json.loads(r.read())["content"]["sha"]
+    else:
+        (DATA / "telegram_sent.json").write_text(json.dumps(sent))
+        (DATA / "telegram_log.json").write_text(json.dumps(log))
+    return sent, log
+
+
+def send(token, chat, w, sent, log):
+    """Send w's setups not sent yet today; record them. Returns how many were sent."""
+    picks = new_setups(w, sent) if w.get("market") == "open" else []
+    for p, side, n in picks:
+        api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
+        log.append({"time": w.get("time"), "sym": p["sym"], "side": side, "entry": p.get("entry"), "stop": p.get("stop"),
+                    "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n})
+    return len(picks)
+
+
+def setup():
+    """(token, chat) or None, after the one-time hello message."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
         print("telegram: no TELEGRAM_BOT_TOKEN secret, nothing sent")
-        return
+        return None
     chat = chat_id(token)
     if not chat:
         print("telegram: no chat yet - open your bot in Telegram and send /start")
-        return
+        return None
     hello = DATA / "telegram_hello.json"
     if not hello.exists():                     # once, so the setup can be confirmed outside market hours
         api(token, "sendMessage", chat_id=chat, parse_mode="HTML", disable_web_page_preview="true",
             text=f"✅ <b>Market Lab alerts connected.</b>\nNew long and short setups from the Intraday Watchlist will arrive "
                  f"here during market hours, once per stock per day.\n<a href=\"{SITE}\">Open the watchlist</a>")
         hello.write_text("{}")
-    w = json.loads((DATA / "site" / "api" / "intraday.json").read_text())
-    f, lf = DATA / "telegram_sent.json", DATA / "telegram_log.json"
-    sent = json.loads(f.read_text()) if f.exists() else {}
-    log = json.loads(lf.read_text()) if lf.exists() else []      # every alert with its levels, published as api/alerts.json
+    return token, chat
+
+
+def main(publish_only=False):
+    """After a site build. publish_only: the live job is sending today (hosting/live.py), only publish its alerts."""
+    sent, log = state()
     print("telegram: sent so far:", json.dumps({d: sent[d] for d in sorted(sent)[-2:]}))
-    if w.get("market") == "open":
-        picks = new_setups(w, sent)
-        for p, side, n in picks:
-            api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
-            log.append({"time": w.get("time"), "sym": p["sym"], "side": side, "entry": p.get("entry"), "stop": p.get("stop"),
-                        "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n})
-        sent = {d: sent[d] for d in sorted(sent)[-5:]}                     # keep the last few days only
-        f.write_text(json.dumps(sent))
-        log = [a for a in log if (a["time"] or "")[:10] >= min(sent)][-500:]
-        lf.write_text(json.dumps(log))
-        print(f"telegram: {len(picks)} new setup(s) sent")
-    else:
+    w = json.loads((DATA / "site" / "api" / "intraday.json").read_text())
+    tc = None if publish_only else setup()
+    if publish_only:
+        print("telegram: the live job is sending alerts; publishing them only")
+    elif tc and w.get("market") == "open":
+        n = send(*tc, w, sent, log)
+        if n:
+            sent, log = save_state(sent, log)
+        print(f"telegram: {n} new setup(s) sent")
+    elif tc:
         print("telegram: market not open, nothing sent")
     (DATA / "site" / "api" / "alerts.json").write_text(json.dumps(log))
 
@@ -119,4 +166,4 @@ if __name__ == "__main__":
         assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "❌ IT sector" in m, m
         print(m)
     else:
-        main()
+        main("--publish-only" in sys.argv)

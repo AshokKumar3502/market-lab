@@ -71,7 +71,16 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python hosting/telegram.py
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          live=$(gh run list -R "$GITHUB_REPOSITORY" -w live.yml -s in_progress -L 1 --json databaseId -q 'length')
+          if [ "$live" = 1 ]; then python hosting/telegram.py --publish-only; else python hosting/telegram.py; fi
+          # the live job sends within seconds: start it again if it is not running in the session (09:15-14:00 IST)
+          if [ "$live" = 0 ] && python -c "import sys; from sm import market as M, intraday as ID; sys.exit(0 if M.is_open() and M.minute_now() < ID.LAST_ENTRY_MIN - 5 else 1)" \
+             && [ "$(gh run list -R "$GITHUB_REPOSITORY" -w live.yml -s queued -L 1 --json databaseId -q 'length')" = 0 ]; then
+            gh workflow run live.yml --ref main -R "$GITHUB_REPOSITORY" && echo "live alert job started"
+          fi
 
       - name: Save data
         if: always()

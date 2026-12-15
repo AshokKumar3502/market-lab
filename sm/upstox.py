@@ -7,7 +7,9 @@ OHLC call (up to 500 symbols) per cycle adds the latest minutes.
 import gzip
 import json
 import os
+import threading
 import time
+from datetime import timedelta
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -95,6 +97,39 @@ def fetch(ysyms):
             SERIES[y] = s = s.sort_index()
             out[y] = {"closes": s, "ltp": float(v["last_price"]), "prev": PREV.get(y), "time": int(time.time())}
     return out
+
+
+_GATE = {"lock": threading.Lock(), "next": 0.0}
+
+
+def _paced(path):
+    """call() spaced 1 s apart across threads (1,800 per 30 minutes, under Upstox's 2,000); waits out a 429."""
+    for attempt in range(5):
+        with _GATE["lock"]:
+            wait = _GATE["next"] - time.time()
+            _GATE["next"] = max(time.time(), _GATE["next"]) + 1.0
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            return call(path)
+        except RuntimeError as e:
+            if "HTTP 429" not in str(e) or attempt == 4:
+                raise
+            time.sleep(60)
+
+
+def history(key, unit, interval, start, end):
+    """Candles from start to end (dates), oldest first, IST index, columns open/high/low/close/volume.
+    Minute candles come a month per call (Upstox's limit, available from January 2022); days in one call."""
+    step = 27 if unit == "minutes" else 3000
+    rows, to = [], end
+    while to >= start:
+        fr = max(start, to - timedelta(days=step))
+        rows += _paced(f"/v3/historical-candle/{urllib.parse.quote(key, safe='')}/{unit}/{interval}/{to}/{fr}")["candles"]
+        to = fr - timedelta(days=1)
+    df = pd.DataFrame([r[:6] for r in rows], columns=["t", "open", "high", "low", "close", "volume"])
+    df.index = pd.to_datetime(df.pop("t")).dt.tz_convert("Asia/Kolkata")
+    return df[~df.index.duplicated()].sort_index().astype(float)
 
 
 if __name__ == "__main__":

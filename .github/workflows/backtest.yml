@@ -1,0 +1,60 @@
+# The intraday watchlist replay (sm/intraday_backtest.py) on Upstox 5-minute bars: run by hand. The first run
+# downloads ~2 years of every F&O stock (about 1 3/4 hours at Upstox's rate limit); the Actions cache keeps the bars,
+# so a rerun takes minutes. The picks come back as the "intraday-signals" artifact.
+name: Intraday backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Calendar days of history (Upstox has 5-minute bars from January 2022)"
+        default: "730"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore the downloaded bars
+        uses: actions/cache/restore@v4
+        with:
+          path: data/hist
+          key: hist-${{ inputs.days }}-${{ github.run_id }}
+          restore-keys: hist-${{ inputs.days }}-
+
+      - name: Replay
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+        run: python -u ipv4_run.py sm.intraday_backtest --upstox ${{ inputs.days }}
+
+      - name: Keep the downloaded bars
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/hist
+          key: hist-${{ inputs.days }}-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intraday-signals
+          path: data/intraday_signals_upstox.csv

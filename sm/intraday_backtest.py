@@ -2,10 +2,15 @@
 stock, and record each pick with what was known when it appeared, then how it ended: stop or target first (both in
 one bar counts as the stop), else out at 15:15. Writes data/intraday_signals.csv for research.
     python ipv4_run.py sm.intraday_backtest
+    UPSTOX_ANALYTICS_TOKEN=... python ipv4_run.py sm.intraday_backtest --upstox 730
+        the last 730 days of Upstox 5-minute bars instead (writes data/intraday_signals_upstox.csv; the bars are kept
+        in data/hist/ so a rerun downloads nothing). Today's F&O list, so stocks that left F&O are missing.
 Close to the live list, not identical: live bars come from 1-minute closes and the live list adds the rest-of-site
 points to the ranking; here those signals, and more the site shows (volume, VWAP, opening range, sector trend and rank, 52-week levels),
 are recorded as columns instead so they can be tested, with the R of other targets (R_1, R_1.5, R_3, R_none)."""
+import sys
 import urllib.parse
+from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -14,6 +19,7 @@ import pandas as pd
 from . import feed as F
 from . import market as M
 from . import structure as S
+from . import upstox as U
 from .intraday import MAX_RISK_PCT, PER_SECTOR, PER_SIDE, SWING_BARS
 
 MIN_DISP, MIN_RISK_PCT = 0.5, 0.3       # the looser rules from before the replay, so the filters can be re-tested
@@ -26,6 +32,30 @@ def five(y):
     q = d["indicators"]["quote"][0]
     idx = pd.to_datetime(d["timestamp"], unit="s", utc=True).tz_convert(M.IST)
     return pd.DataFrame({k: q[k] for k in ("open", "high", "low", "close", "volume")}, index=idx).dropna(subset=["close"])
+
+
+def daily(y):
+    return F.daily_bars(y, "1y")
+
+
+UPSTOX_DAYS = int(sys.argv[sys.argv.index("--upstox") + 1]) if "--upstox" in sys.argv else None
+
+
+def upstox_bars(y, unit, interval, back):
+    """Upstox candles for a Yahoo-style symbol, kept in data/hist/ (a rerun reads the file)."""
+    f = M.DATA / "hist" / f"{y}_{unit}{interval}_{UPSTOX_DAYS}.pkl"
+    if f.exists():
+        return pd.read_pickle(f)
+    end = M.now_ist().date()
+    df = U.history(U.keys()[y], unit, interval, end - timedelta(days=back), end)
+    f.parent.mkdir(exist_ok=True)
+    df.to_pickle(f)
+    return df
+
+
+if UPSTOX_DAYS:
+    five = lambda y: upstox_bars(y, "minutes", 5, UPSTOX_DAYS)                  # noqa: E731
+    daily = lambda y: upstox_bars(y, "days", 1, UPSTOX_DAYS + 420)              # noqa: E731  200-day average from day one
 
 
 def struct_dirs(db):
@@ -44,8 +74,9 @@ def struct_dirs(db):
 def days_of(sym, y):
     """{date: per-bar frame with the rule inputs} for one symbol."""
     try:
-        f, d = five(y), F.daily_bars(y, "1y")
-    except Exception:
+        f, d = five(y), daily(y)
+    except Exception as e:
+        print(f"{sym}: no data ({str(e)[:150]})", flush=True)
         return sym, {}
     d.index = [t.tz_convert(M.IST).date() for t in d.index]
     out, cumv = {}, []                 # cumv: earlier sessions' running volume, for relative volume
@@ -107,6 +138,8 @@ def other_exits(db, i, side, stop):
 def main():
     meta, ind = F.fno_list(), F.industries()
     sector = {s: F.sector_of(s, ind.get(s, "")) for s in meta}
+    if UPSTOX_DAYS:
+        meta = {s: v for s, v in meta.items() if s + ".NS" in U.keys()}
     with ThreadPoolExecutor(6) as ex:
         data = dict(ex.map(lambda s: days_of(s, s + ".NS"), sorted(meta)))
     _, nifty = days_of("NIFTY", "^NSEI")
@@ -169,8 +202,9 @@ def main():
                                  "nifty_abs": round(abs(nf["fo"].iloc[i]), 2), **other_exits(db, i, side, stop)})
         print(day, len(rows), flush=True)
     out = pd.DataFrame(rows)
-    out.to_csv(M.DATA / "intraday_signals.csv", index=False)
-    print(f"{len(out)} picks -> {M.DATA / 'intraday_signals.csv'}")
+    path = M.DATA / ("intraday_signals_upstox.csv" if UPSTOX_DAYS else "intraday_signals.csv")
+    out.to_csv(path, index=False)
+    print(f"{len(out)} picks -> {path}")
 
 
 if __name__ == "__main__":

@@ -86,17 +86,24 @@ def main():
                  f"here during market hours, once per stock per day.\n<a href=\"{SITE}\">Open the watchlist</a>")
         hello.write_text("{}")
     w = json.loads((DATA / "site" / "api" / "intraday.json").read_text())
-    if w.get("market") != "open":
-        print("telegram: market not open, nothing sent")
-        return
-    f = DATA / "telegram_sent.json"
+    f, lf = DATA / "telegram_sent.json", DATA / "telegram_log.json"
     sent = json.loads(f.read_text()) if f.exists() else {}
-    picks = new_setups(w, sent)
-    for p, side, n in picks:
-        api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
-    sent = {d: sent[d] for d in sorted(sent)[-5:]}                     # keep the last few days only
-    f.write_text(json.dumps(sent))
-    print(f"telegram: {len(picks)} new setup(s) sent")
+    log = json.loads(lf.read_text()) if lf.exists() else []      # every alert with its levels, published as api/alerts.json
+    print("telegram: sent so far:", json.dumps({d: sent[d] for d in sorted(sent)[-2:]}))
+    if w.get("market") == "open":
+        picks = new_setups(w, sent)
+        for p, side, n in picks:
+            api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
+            log.append({"time": w.get("time"), "sym": p["sym"], "side": side, "entry": p.get("entry"), "stop": p.get("stop"),
+                        "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n})
+        sent = {d: sent[d] for d in sorted(sent)[-5:]}                     # keep the last few days only
+        f.write_text(json.dumps(sent))
+        log = [a for a in log if (a["time"] or "")[:10] >= min(sent)][-500:]
+        lf.write_text(json.dumps(log))
+        print(f"telegram: {len(picks)} new setup(s) sent")
+    else:
+        print("telegram: market not open, nothing sent")
+    (DATA / "site" / "api" / "alerts.json").write_text(json.dumps(log))
 
 
 if __name__ == "__main__":

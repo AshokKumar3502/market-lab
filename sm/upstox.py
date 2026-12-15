@@ -8,6 +8,7 @@ import gzip
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -25,9 +26,13 @@ def token():
 
 def call(path, **params):
     url = f"{API}{path}" + ("?" + urllib.parse.urlencode(params, safe=",") if params else "")
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token()}", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        d = json.loads(r.read())
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token()}", "Accept": "application/json",
+                                              "User-Agent": "Mozilla/5.0"})      # Upstox's firewall refuses Python's default
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.loads(r.read())
+    except urllib.error.HTTPError as e:      # Upstox says why (bad token, limit); never the token itself
+        raise RuntimeError(f"upstox {path}: HTTP {e.code} {e.read()[:300].decode(errors='replace')}") from None
     if d.get("status") != "success":
         raise RuntimeError(f"upstox {path}: {str(d)[:200]}")
     return d["data"]

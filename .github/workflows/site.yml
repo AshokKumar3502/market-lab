@@ -66,6 +66,13 @@ jobs:
       - name: Build the site
         run: python hosting/build.py ${{ env.FULL == 'true' && '--full' || '' }}
 
+      - name: Telegram alerts for new setups
+        continue-on-error: true       # an alert problem never stops the site update
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python hosting/telegram.py
+
       - name: Save data
         if: always()
         uses: actions/cache/save@v4

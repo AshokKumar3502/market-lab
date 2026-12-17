@@ -72,8 +72,12 @@ def build(snap, minute=None, confirm=None):
         if side != nifty_dir:                 # only the side NIFTY is moving today
             continue
         picks = list(filter(None, (_pick(r, side, sector_pct) for r in rows.values())))
+        order = sorted(sector_pct, key=lambda s: -sector_pct[s] if side == "long" else sector_pct[s])
         for p in picks:
             p["side"] = side
+            # 1 = the day's strongest sector for a long, weakest for a short: in the 2-year replay the only alerts
+            # near break-even after costs were in that sector
+            p["sector_rank"], p["sectors_n"] = order.index(p["sector"]) + 1, len(order)
             p["confirm"] = confirm(rows[p["sym"]], side) if confirm else []
         picks.sort(key=lambda p: -p["score"])
         per = {}
@@ -133,6 +137,7 @@ if __name__ == "__main__":
     down = {**snap, "indices": {"NIFTY": {"from_open": -0.4}}}
     ws = build(down, minute=60)
     assert ws["long"] == [] and [p["sym"] for p in ws["short"]] == ["F"], ws
+    assert (w["long"][0]["sector_rank"], w["long"][0]["sectors_n"]) == (1, 2) and ws["short"][0]["sector_rank"] == 1
     a = w["long"][1]
     assert a["stop"] == 101.5 and a["target"] == round(102.8 + 2 * (102.8 - 101.5), 2), a
     assert ws["short"][0]["stop"] == 99.0 and ws["short"][0]["target"] < 98.0

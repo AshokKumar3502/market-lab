@@ -50,6 +50,10 @@ def message(p, side, trade_no):
              f"Price {f2(p.get('ltp'))} ({(p.get('pct') or 0):+.2f}% today)",
              f"Entry <b>{f2(p.get('entry'))}</b> · Stop <b>{f2(p.get('stop'))}</b> · Target <b>{f2(p.get('target'))}</b> · Risk {f2(p.get('risk_pct'))}%",
              e(" · ".join(p.get("why") or []))]
+    if p.get("sector_rank"):
+        k, n, word = p["sector_rank"], p.get("sectors_n"), "strongest" if side == "long" else "weakest"
+        lines.append(f"🏆 <b>Sector leader</b>: {e(p.get('sector'))} is the {word} of {n} sectors today" if k == 1 else
+                     f"Sector: {e(p.get('sector'))} is #{k} {word} of {n} today, not the leader")
     if p.get("entry") and p.get("stop") and p.get("target"):
         lines += plan(p["entry"], p["stop"], p["target"], side)
     cf = [("✅ " if c["pts"] > 0 else "❌ ") + c["text"] for c in p.get("confirm") or []]
@@ -211,7 +215,8 @@ def main(publish_only=False):
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
-        p = {"sym": "PETRONET", "name": "Petronet LNG <Ltd>", "sector": "OIL & GAS", "ltp": 337.1, "pct": 1.2, "entry": 337.1,
+        p = {"sym": "PETRONET", "name": "Petronet LNG <Ltd>", "sector": "OIL & GAS", "sector_rank": 1, "sectors_n": 14,
+             "ltp": 337.1, "pct": 1.2, "entry": 337.1,
              "stop": 335.15, "target": 341.0, "risk_pct": 0.58, "why": ["1.2x normal range from open", "BOS bull 11:40"],
              "confirm": [{"pts": 0.5, "text": "price above its 50-day average"}, {"pts": -0.4, "text": "IT sector -1.0% this week"}]}
         w = {"time": "2026-12-15T05:30:00+00:00", "long": [p], "short": [], "trades": [{"sym": "PETRONET", "side": "long"}]}
@@ -219,6 +224,8 @@ if __name__ == "__main__":
         first = new_setups(w, sent)
         assert [(x[0]["sym"], x[1], x[2]) for x in first] == [("PETRONET", "long", 1)] and new_setups(w, sent) == [], sent
         m = message(*first[0])
+        assert "Sector leader</b>: OIL &amp; GAS is the strongest of 14" in m, m
+        assert "#3 weakest of 14 today, not the leader" in message({**p, "sector_rank": 3}, "short", None)
         assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "❌ IT sector" in m, m
         # GLENMARK 17 Dec: 500 // 20.80 = 24 shares. ₹1 lakh each way: brokerage 40 + STT 25 + NSE 5.94 + SEBI 0.20
         # + GST 8.31 + stamp 3 = ₹82.45 (Zerodha's calculator agrees)

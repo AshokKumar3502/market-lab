@@ -322,5 +322,11 @@ if __name__ == "__main__":
         print(g)
         print(o)
         print(s)
+        if "--send" in sys.argv:            # workflow test: the sample alert to the real chat, marked as a test
+            tc = setup()
+            assert tc, "no Telegram token or chat"
+            r = api(*tc[:1], "sendMessage", chat_id=tc[1], parse_mode="HTML", disable_web_page_preview="true",
+                    text="🧪 <b>TEST alert, sample data, not a real setup</b>\n\n" + ms)
+            print("telegram: test sent" if r.get("ok") else f"telegram: test failed {r}")
     else:
         main("--publish-only" in sys.argv)

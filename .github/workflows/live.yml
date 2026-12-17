@@ -10,6 +10,10 @@ on:
         description: "Only check the Upstox token (prints NIFTY and two stocks)"
         type: boolean
         default: false
+      test:
+        description: "Only send a sample alert to Telegram (marked TEST)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write     # alerts.json on the "alerts" branch: what was sent, shared with the site runs
@@ -51,4 +55,4 @@ jobs:
           MIN_ALERT_SCORE: ${{ vars.MIN_ALERT_SCORE }}  # 0-100; empty or 0 = send every setup
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python ${{ inputs.check && '-m sm.upstox' || 'hosting/live.py' }}
+        run: python ${{ inputs.test && 'hosting/telegram.py --check --send' || inputs.check && '-m sm.upstox' || 'hosting/live.py' }}

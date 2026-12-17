@@ -28,11 +28,9 @@ def check(a, row, minute):
     seen = [(h, lo) for k, (_, h, lo, _) in enumerate(row.get("bars") or []) if k > k0]
     if row.get("ltp"):
         seen.append((row["ltp"], row["ltp"]))
-    for h, lo in seen:
-        if (lo <= a["stop"]) if sg > 0 else (h >= a["stop"]):
-            return "stop", a["stop"]
-        if (h >= a["target"]) if sg > 0 else (lo <= a["target"]):
-            return "target", a["target"]
+    hit = ID.decide(sg, a["entry"], a["stop"], a["target"], seen, ID.C["BREAKEVEN_R"])   # breakeven trail per profile
+    if hit:
+        return hit
     return ("exit", row["ltp"]) if minute >= EXIT_MIN and row.get("ltp") else None
 
 
@@ -110,6 +108,8 @@ if __name__ == "__main__":
         assert check(a, {"bars": early, "ltp": 100.7}, EXIT_MIN) == ("exit", 100.7)
         s = {**a, "side": "short", "stop": 101.0, "target": 98.0}
         assert check(s, {"bars": early + [bar(97.5, 100.5)], "ltp": 99}, 200) == ("target", 98.0)
-        print("ok: stop first, target, live price, 15:10 exit, short side")
+        ID.C["BREAKEVEN_R"] = 1.0
+        assert check(a, {"bars": early + [bar(100.2, 101.1), bar(99.9, 100.4)], "ltp": 100.3}, 200) == ("breakeven", 100.0)
+        print("ok: stop first, target, live price, 15:10 exit, short side, breakeven")
     else:
         main()

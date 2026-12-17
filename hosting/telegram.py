@@ -17,6 +17,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from sm import intraday as ID                     # noqa: E402  the active profile's Top-5 cap and ranking
+
 DATA = Path(__file__).resolve().parent.parent / "data"
 SITE = "https://ashokkumar3502.github.io/market-lab/"
 STATE = {}
@@ -114,7 +117,15 @@ def quick(p, side, c):
     if not (en and st and tg):
         return [head]
     rs = lambda px: f"  ({net(en, px, qty, side):+,.0f} ₹)" if qty else ""
-    return [head, "━━━━━━━━━━━━",
+    cap, rv, d = ID.C["MAX_DAILY_ALERTS"], ((c.get("metrics") or {}).get("rvol")), p.get("disp")
+    sg = 1 if side == "long" else -1
+    ch = (lambda b, s_: charges(b * qty, s_ * qty))(*((en, st) if sg > 0 else (st, en))) if qty else None
+    stats = [f"🏅 Rank #{p['alert_no']}" + (f" of {cap} today" if cap else " today") if p.get("alert_no") else None,
+             f"ADR used {abs(d):.2f}x" + (f" (room {1 - abs(d):.2f}x)" if abs(d) < 1 else " (beyond the normal range)") if d is not None else None,
+             f"RVOL {rv:.1f}x" if rv is not None else "RVOL n/a",
+             f"charges {ch / RISK * 100:.0f}% of ₹{RISK:,.0f} risk" if ch else None,
+             "pullback entry" if p.get("kind") == "pullback" else None]
+    return [head, " · ".join(x for x in stats if x), "━━━━━━━━━━━━",
             f"▶️ <b>ENTRY  {en:,.2f}</b>" + (f"  · qty <b>{qty}</b>" if qty else ""),
             f"🛑 <b>STOP   {st:,.2f}</b>{rs(st)}",
             f"🎯 <b>TARGET {tg:,.2f}</b>{rs(tg)}",
@@ -152,7 +163,7 @@ def outcome(a, how, px, at):
     """Follow-up for a sent alert: its stop or target hit, or the 15:10 exit."""
     sg, e = (1 if a["side"] == "long" else -1), a["entry"]
     R, qty = sg * (px - e) / abs(e - a["stop"]), size(e, a["stop"], a["side"])
-    head = {"target": "✅ TARGET hit", "stop": "🛑 STOP hit"}.get(how, "⏰ 15:10 exit")
+    head = {"target": "✅ TARGET hit", "stop": "🛑 STOP hit", "breakeven": "⚖️ BREAKEVEN stop hit"}.get(how, "⏰ 15:10 exit")
     return (f"{head}: <b>{html.escape(a['sym'])}</b> {a['side']} at {at} · {px:,.2f} (entry {e:,.2f}) · <b>{R:+.2f}R</b>"
             + (f" · {qty} sh: <b>{'+' if (v := net(e, px, qty, a['side'])) >= 0 else '−'}₹{abs(v):,.0f}</b> after charges" if qty else ""))
 
@@ -188,7 +199,7 @@ def new_setups(w, sent, log=None):
     done = set(sent.setdefault(day, []))
     last = {f"{a['sym']}:{a['side']}": a for a in log or [] if (a.get("time") or "")[:10] == day}
     trades = {(t["sym"], t["side"]): i + 1 for i, t in enumerate(w.get("trades") or [])}
-    out = []
+    out, fresh = [], []
     for side in ("long", "short"):
         for p in w.get(side) or []:
             c, k = p.get("conf") or {}, f"{p['sym']}:{side}"
@@ -204,9 +215,22 @@ def new_setups(w, sent, log=None):
                     continue
                 a["result"] = a.get("result") or {"how": "re-alerted"}       # its follow-up moves to the new alert
             else:
-                done.add(k)
-                sent[day].append(k)
+                fresh.append({"sector": p.get("sector"), "rs": p.get("rs"), "disp": p.get("disp"), "beyond": p.get("beyond"),
+                              "rvol": ((p.get("conf") or {}).get("metrics") or {}).get("rvol"), "ref": (p, side, k)})
+                continue
             out.append((p, side, trades.get((p["sym"], side))))
+    # new setups: the profile's daily cap and per-sector limit, best rank first (baseline: no cap)
+    taken = {}
+    for a in log or []:
+        if (a.get("time") or "")[:10] == day and a.get("sector") and not a.get("realert"):
+            taken[a["sector"]] = taken.get(a["sector"], 0) + 1
+    n0 = len(sent[day])
+    for i, x in enumerate(ID.rank_top_5(fresh, taken, n0)):
+        p, side, k = x["ref"]
+        done.add(k)
+        sent[day].append(k)
+        p["alert_no"] = n0 + i + 1
+        out.append((p, side, trades.get((p["sym"], side))))
     return out
 
 
@@ -249,7 +273,8 @@ def send(token, chat, w, sent, log):
     for p, side, n in picks:
         api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
         log.append({"time": w.get("time"), "sym": p["sym"], "side": side, "entry": p.get("entry"), "stop": p.get("stop"),
-                    "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n,
+                    "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n, "sector": p.get("sector"),
+                    "realert": not p.get("alert_no"), "kind": p.get("kind"),
                     "score": (p.get("conf") or {}).get("score"), "setup": (p.get("conf") or {}).get("setup")})
     return len(picks)
 
@@ -293,6 +318,8 @@ def main(publish_only=False):
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
+        from sm.intraday_config import PROFILES
+        ID.C.update(PROFILES["baseline"])
         p = {"sym": "PETRONET", "name": "Petronet LNG <Ltd>", "sector": "OIL & GAS", "sector_rank": 1, "sectors_n": 14,
              "ltp": 337.1, "pct": 1.2, "entry": 337.1,
              "stop": 335.15, "target": 341.0, "risk_pct": 0.58, "why": ["1.2x normal range from open", "BOS bull 11:40"],
@@ -306,6 +333,19 @@ if __name__ == "__main__":
         assert "Sector OIL &amp; GAS #3 weakest of 14" in message({**p, "sector_rank": 3}, "short", None)
         assert "&lt;Ltd&gt;" in m and "STOP   335.15" in m and "today's trade #1" in m and "IST" in m, m
         assert "📈 ✅ price above its 50-day average · ❌ IT sector -1.0% this week" in m, m
+        assert "🏅 Rank #1 today" in m and "RVOL n/a" in m and "charges 15% of ₹500 risk" in m, m     # 73 / 500
+        assert "ADR used 1.20x (beyond the normal range)" in message({**p, "disp": 1.2}, "long", None)
+        assert "ADR used 0.42x (room 0.58x)" in message({**p, "disp": 0.42}, "long", None)
+        # Top-5 cap: with the enhanced profile only 5 new setups a day, 1 per sector, re-alerts outside the cap
+        ID.C.update(PROFILES["enhanced"])
+        many = {"time": "2026-12-16T05:00:00+00:00", "short": [], "long": [
+            {**p, "sym": f"S{i}", "sector": sec, "rs": 5 - i, "disp": 0.4} for i, sec in enumerate(["IT", "IT", "BANK", "AUTO", "METAL", "PHARMA", "FMCG"])]}
+        st, lg = {}, []
+        got = new_setups(many, st, lg)
+        assert [x[0]["sym"] for x in got] == ["S0", "S2", "S3", "S4", "S5"] and [x[0]["alert_no"] for x in got] == [1, 2, 3, 4, 5], got
+        lg = [{"time": many["time"], "sym": x[0]["sym"], "side": "long", "sector": x[0]["sector"]} for x in got]
+        assert new_setups({**many, "time": "2026-12-16T05:05:00+00:00"}, st, lg) == []                 # the day is full
+        ID.C.update(PROFILES["baseline"])
         assert "❌ <b>1 AGAINST</b>: IT sector -1.0% this week" in m and "▶️ <b>ENTRY  337.10</b>  · qty <b>218</b>" in m, m
         assert "🛑 <b>STOP   335.15</b>  (-498 ₹)" in m and "🎯 <b>TARGET 341.00</b>  (+777 ₹)" in m, m
         ok = message({**p, "confirm": p["confirm"][:1], "conf": {"score": 82}}, "long", None)

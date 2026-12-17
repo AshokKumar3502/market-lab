@@ -9,6 +9,9 @@ on:
       days:
         description: "Calendar days of history (Upstox has 5-minute bars from January 2022)"
         default: "730"
+      profiles:
+        description: "Rule profiles to replay (sm/intraday_config.py)"
+        default: "loose,baseline,enhanced"
 
 permissions:
   contents: read
@@ -45,7 +48,12 @@ jobs:
       - name: Replay
         env:
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-        run: python -u ipv4_run.py sm.intraday_backtest --upstox ${{ inputs.days }}
+        run: python -u ipv4_run.py sm.intraday_backtest --upstox ${{ inputs.days }} --profile ${{ inputs.profiles }}
+
+      - name: Before vs After
+        run: |
+          ls data/intraday_signals_upstox_*.csv | grep -v loose | xargs python -m sm.intraday_ablation
+          if [ -f data/intraday_signals_upstox_loose.csv ]; then python -m sm.intraday_ablation --factors data/intraday_signals_upstox_loose.csv; fi
 
       - name: Keep the downloaded bars
         if: always()
@@ -57,4 +65,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: intraday-signals
-          path: data/intraday_signals_upstox.csv
+          path: data/intraday_signals_upstox_*.csv

@@ -19,6 +19,8 @@ import pandas as pd
 
 from . import market as M
 from . import smc
+from . import structure as S
+from .intraday_config import C
 from . import upstox
 
 SPARK = "https://query2.finance.yahoo.com/v7/finance/spark?symbols={}&range=1d&interval=1m"
@@ -158,6 +160,11 @@ def path(closes, base):
 
 def _read(df, daily=None):
     try:
+        if df is not None and C["STRUCT_BARS"] <= len(df) < 30:      # before the full read: structure from today's swings
+            ev, _ = S.structure_events(df, S.label_swings(S.swings(df, 2)))   # the replay's detector (intraday_backtest)
+            le = ev.iloc[-1] if len(ev) else None
+            return {"struct": None if le is None else {"type": le["type"], "dir": le["dir"], "time": smc._hm(le["time"])},
+                    "ob": None, "fvg": None, "liq": None, "ev": []}
         r = smc.read(df, 2, daily) if df is not None and len(df) >= 12 else None
     except Exception:
         return None

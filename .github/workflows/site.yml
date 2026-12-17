@@ -40,6 +40,7 @@ jobs:
     env:
       FULL: ${{ inputs.full || false }}
       PYTHONUTF8: "1"
+      INTRADAY_PROFILE: ${{ vars.INTRADAY_PROFILE }}   # baseline (default) or enhanced: sm/intraday_config.py
     steps:
       - uses: actions/checkout@v4
         with:

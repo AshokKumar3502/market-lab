@@ -79,8 +79,8 @@ jobs:
         run: |
           live=$(gh run list -R "$GITHUB_REPOSITORY" -w live.yml -s in_progress -L 1 --json databaseId -q 'length')
           if [ "$live" = 1 ]; then python hosting/telegram.py --publish-only; else python hosting/telegram.py; fi
-          # the live job sends within seconds: start it again if it is not running in the session (09:15-14:00 IST)
-          if [ "$live" = 0 ] && python -c "import sys; from sm import market as M, intraday as ID; sys.exit(0 if M.is_open() and M.minute_now() < ID.LAST_ENTRY_MIN - 5 else 1)" \
+          # the live job sends within seconds and follows each alert to 15:10: start it again if it is not running (to 15:00 IST)
+          if [ "$live" = 0 ] && python -c "import sys; from sm import market as M; sys.exit(0 if M.is_open() and M.minute_now() < 345 else 1)" \
              && [ "$(gh run list -R "$GITHUB_REPOSITORY" -w live.yml -s queued -L 1 --json databaseId -q 'length')" = 0 ]; then
             gh workflow run live.yml --ref main -R "$GITHUB_REPOSITORY" && echo "live alert job started"
           fi
@@ -138,3 +138,33 @@ jobs:
           else
             gh workflow run wake.yml --ref main -R "$GITHUB_REPOSITORY" && echo "market closed: wake.yml starts the evening or next morning run"
           fi
+
+
+  # Evening full run only: the "Top 5-8 Tomorrow" research list (hosting/tomorrow.py), once NSE's F&O and delivery
+  # files for today are out; tries every 10 minutes until about 21:30 IST. Its own job: the site job has 75 minutes.
+  tomorrow:
+    if: inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Tomorrow's watchlist to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          for i in $(seq 18); do
+            python -u hosting/tomorrow.py && exit 0
+            [ "$(TZ=Asia/Kolkata date +%H%M)" -ge 2130 ] && break
+            sleep 600
+          done
+          echo "tomorrow: NSE files not out by 21:30 IST, no list today"

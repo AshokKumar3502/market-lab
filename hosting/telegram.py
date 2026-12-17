@@ -52,7 +52,7 @@ def message(p, side, trade_no):
     dot = "🟢" if side == "long" else "🔴"
     head = (f"{dot} <b>{e(p['sym'])}</b> · {e(c.get('setup'))} · <b>{c['score']}/100</b>" if c.get("score") is not None
             else f"{dot} <b>{'LONG' if side == 'long' else 'SHORT'} setup: {e(p['sym'])}</b>")
-    lines = [head + (f"  ⭐ today's trade #{trade_no}" if trade_no else ""),
+    lines = [head + (f"  ⭐ today's trade #{trade_no}" if trade_no else ""), *quick(p, side, c),
              f"{e(p.get('name'))} · {e(p.get('sector'))} · {f2(p.get('ltp'))} ({(p.get('pct') or 0):+.2f}% today)"]
     sec = ""
     if p.get("sector_rank"):
@@ -80,8 +80,7 @@ def message(p, side, trade_no):
             cf = lv.get("confirmation")
             lines.append(f"🎯 Confirmation {f2(cf[1]) + ' (' + e(cf[0]) + ')' if cf else '–'} · Support {fmt(lv.get('support') or [])}"
                          f" · Resistance {fmt(lv.get('resistance') or [])}")
-    lines += [f"Entry <b>{f2(p.get('entry'))}</b> · Stop <b>{f2(p.get('stop'))}</b> · Target <b>{f2(p.get('target'))}</b> · Risk {f2(p.get('risk_pct'))}%",
-              e(" · ".join(p.get("why") or []))]
+    lines += ["<i>Details</i> · " + e(" · ".join(p.get("why") or []))]
     cs = sorted(p.get("confirm") or [], key=lambda x: x["pts"] <= 0)      # the trend checks on one line, ✅ first
     if cs:
         lines.append("📈 " + " · ".join(("✅ " if x["pts"] > 0 else "❌ ") + e(re.sub(r" \((Swing Lab|Sector Map)\)$", "", x["text"])) for x in cs))
@@ -93,6 +92,33 @@ def message(p, side, trade_no):
     now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
     lines.append(f'🕒 {now:%H:%M:%S} IST · <a href="{SITE}">Open the watchlist</a> · research screen, not advice')
     return "\n".join(lines)
+
+
+VERDICT_SCORE = 70    # ✅ needs this score (when scored), no ❌ trend check and a size within RISK
+
+
+def quick(p, side, c):
+    """The top of the alert, for a decision at a glance: ✅ when every check agrees, else ❌ with what is
+    against it, then entry, stop and target in bold with the ₹ result at each. A summary, not a prediction."""
+    against = [x["text"] for x in p.get("confirm") or [] if x["pts"] <= 0]
+    if c.get("gate"):
+        against.insert(0, c["gate"])
+    elif c.get("score") is not None and c["score"] < VERDICT_SCORE:
+        against.insert(0, f"score {c['score']:g} under {VERDICT_SCORE}")
+    en, st, tg = p.get("entry"), p.get("stop"), p.get("target")
+    qty = size(en, st, side) if en and st else 0
+    if en and st and qty < 1:
+        against.insert(0, f"stop too far for ₹{RISK:,.0f} risk")
+    head = ("✅ <b>ALL CHECKS AGREE</b>" if not against else
+            f"❌ <b>{len(against)} AGAINST</b>: " + html.escape(" · ".join(a.replace(" (Swing Lab)", "").replace(" (Sector Map)", "") for a in against)))
+    if not (en and st and tg):
+        return [head]
+    rs = lambda px: f"  ({net(en, px, qty, side):+,.0f} ₹)" if qty else ""
+    return [head, "━━━━━━━━━━━━",
+            f"▶️ <b>ENTRY  {en:,.2f}</b>" + (f"  · qty <b>{qty}</b>" if qty else ""),
+            f"🛑 <b>STOP   {st:,.2f}</b>{rs(st)}",
+            f"🎯 <b>TARGET {tg:,.2f}</b>{rs(tg)}",
+            "━━━━━━━━━━━━"]
 
 
 RISK = float(os.environ.get("RISK_RUPEES") or 500)     # ₹ lost at the stop per trade: 1% of a ₹50,000 account
@@ -278,8 +304,14 @@ if __name__ == "__main__":
         m = message(*first[0])
         assert "Sector leader: OIL &amp; GAS strongest of 14" in m and "LONG setup: PETRONET" in m, m   # no score: old header
         assert "Sector OIL &amp; GAS #3 weakest of 14" in message({**p, "sector_rank": 3}, "short", None)
-        assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "IST" in m, m
+        assert "&lt;Ltd&gt;" in m and "STOP   335.15" in m and "today's trade #1" in m and "IST" in m, m
         assert "📈 ✅ price above its 50-day average · ❌ IT sector -1.0% this week" in m, m
+        assert "❌ <b>1 AGAINST</b>: IT sector -1.0% this week" in m and "▶️ <b>ENTRY  337.10</b>  · qty <b>218</b>" in m, m
+        assert "🛑 <b>STOP   335.15</b>  (-498 ₹)" in m and "🎯 <b>TARGET 341.00</b>  (+777 ₹)" in m, m
+        ok = message({**p, "confirm": p["confirm"][:1], "conf": {"score": 82}}, "long", None)
+        assert "✅ <b>ALL CHECKS AGREE</b>" in ok, ok
+        lo = message({**p, "confirm": p["confirm"][:1], "conf": {"score": 60}}, "long", None)
+        assert "❌ <b>1 AGAINST</b>: score 60 under 70" in lo, lo
         # with the confluence score: header, regime, metrics, levels, pillars; missing OI and RVOL say so
         conf = {"score": 82, "setup": "BREAKOUT", "gate": None,
                 "regime": {"name": "TRENDING BULL", "dir": 1, "nifty_fo": 0.45, "ad": 1.8, "vix": 14.16},
@@ -325,8 +357,9 @@ if __name__ == "__main__":
         if "--send" in sys.argv:            # workflow test: the sample alert to the real chat, marked as a test
             tc = setup()
             assert tc, "no Telegram token or chat"
-            r = api(*tc[:1], "sendMessage", chat_id=tc[1], parse_mode="HTML", disable_web_page_preview="true",
-                    text="🧪 <b>TEST alert, sample data, not a real setup</b>\n\n" + ms)
-            print("telegram: test sent" if r.get("ok") else f"telegram: test failed {r}")
+            for t in (message({**p, "confirm": p["confirm"][:1], "conf": conf}, "long", 1), ms):    # a ✅ one, then a ❌ one
+                r = api(*tc[:1], "sendMessage", chat_id=tc[1], parse_mode="HTML", disable_web_page_preview="true",
+                        text="🧪 <b>TEST alert, sample data, not a real setup</b>\n\n" + t)
+                print("telegram: test sent" if r.get("ok") else f"telegram: test failed {r}")
     else:
         main("--publish-only" in sys.argv)

@@ -9,6 +9,7 @@ Nothing is sent without TELEGRAM_BOT_TOKEN, or when the market is not open.
 import base64
 from datetime import datetime, timedelta, timezone
 import html
+import re
 import json
 import os
 import sys
@@ -81,6 +82,9 @@ def message(p, side, trade_no):
                          f" · Resistance {fmt(lv.get('resistance') or [])}")
     lines += [f"Entry <b>{f2(p.get('entry'))}</b> · Stop <b>{f2(p.get('stop'))}</b> · Target <b>{f2(p.get('target'))}</b> · Risk {f2(p.get('risk_pct'))}%",
               e(" · ".join(p.get("why") or []))]
+    cs = sorted(p.get("confirm") or [], key=lambda x: x["pts"] <= 0)      # the trend checks on one line, ✅ first
+    if cs:
+        lines.append("📈 " + " · ".join(("✅ " if x["pts"] > 0 else "❌ ") + e(re.sub(r" \((Swing Lab|Sector Map)\)$", "", x["text"])) for x in cs))
     if p.get("entry") and p.get("stop") and p.get("target"):
         lines += plan(p["entry"], p["stop"], p["target"], side)
     if c.get("pillars"):
@@ -275,6 +279,7 @@ if __name__ == "__main__":
         assert "Sector leader: OIL &amp; GAS strongest of 14" in m and "LONG setup: PETRONET" in m, m   # no score: old header
         assert "Sector OIL &amp; GAS #3 weakest of 14" in message({**p, "sector_rank": 3}, "short", None)
         assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "IST" in m, m
+        assert "📈 ✅ price above its 50-day average · ❌ IT sector -1.0% this week" in m, m
         # with the confluence score: header, regime, metrics, levels, pillars; missing OI and RVOL say so
         conf = {"score": 82, "setup": "BREAKOUT", "gate": None,
                 "regime": {"name": "TRENDING BULL", "dir": 1, "nifty_fo": 0.45, "ad": 1.8, "vix": 14.16},

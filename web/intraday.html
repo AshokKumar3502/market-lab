@@ -30,6 +30,8 @@ tr.why td{text-align:left;font:500 10.5px Inter;color:#3d4556;padding-top:0;whit
 tr.cf td{text-align:left;font:500 10.5px Inter;padding-top:2px;white-space:normal;line-height:1.7}
 .c{display:inline-block;border-radius:9px;padding:0 7px;margin:0 3px 2px 0}.c.p{background:var(--upbg);color:#17603a}.c.m{background:var(--downbg);color:#9b1c2e}
 .score{font:700 10px Inter;color:var(--muted);margin-left:6px}
+.cs{font:700 10px Inter;font-style:normal;border-radius:9px;padding:0 6px;margin-left:6px;background:var(--upbg);color:#17603a}.cs.lo{background:var(--downbg);color:#9b1c2e}
+.cl{display:block;color:var(--muted);margin-top:2px}
 .nw{display:block;color:#3d4556;margin-top:2px}.nw a{color:inherit}.nw i{font-style:normal;font-weight:700;font-size:9.5px;border:1px solid currentColor;border-radius:3px;padding:0 4px;margin-right:4px}
 .empty{color:var(--muted);font-size:12px;padding:14px 4px}
 .card.trades{margin-top:12px;border-top:4px solid var(--ink)}
@@ -64,14 +66,31 @@ details ul{margin:6px 0;padding-left:18px;line-height:1.55}
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const f2 = v => v == null ? "–" : Number(v).toLocaleString("en-IN", {maximumFractionDigits: 2});
 const sg = v => v == null ? "–" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+const conf = c => c && c.score != null;
+// one line under the chips: regime, the live numbers, the levels and each part of the score ("–" = no data)
+function confLine(c) {
+  if (!conf(c)) return "";
+  if (c.gate) return `<span class="cl">Score 0: ${esc(c.gate)}</span>`;
+  const m = c.metrics || {}, r = c.regime || {}, o = m.oi, lv = c.levels || {};
+  const lvl = (k, a) => a && a.length ? `${k} ${a.map(x => `${f2(x[1])} (${esc(x[0])})`).join(", ")}` : "";
+  const bits = [r.name && `${esc(r.name)}${r.vix ? ` · VIX ${f2(r.vix)}` : ""}`,
+    `RVOL ${m.rvol == null ? "n/a" : f2(m.rvol) + "×"}`,
+    m.vwap != null && `VWAP ${f2(m.vwap)}`,
+    o ? `${esc(o.buildup || "no clear buildup")}${o.pcr ? ` · PCR ${f2(o.pcr)}` : ""}${o.call_wall ? ` · call wall ${f2(o.call_wall)}` : ""}${o.put_wall ? ` · put wall ${f2(o.put_wall)}` : ""}` : "OI n/a",
+    lv.confirmation && `confirm ${f2(lv.confirmation[1])} (${esc(lv.confirmation[0])})`,
+    lvl("support", lv.support), lvl("resistance", lv.resistance)].filter(Boolean);
+  const parts = Object.entries(c.pillars || {}).map(([k, v]) => `${k} ${v == null ? "–" : f2(v)}`).join(" · ");
+  return `<span class="cl">${bits.join(" · ")}</span><span class="cl">Score parts: ${esc(parts)}</span>`;
+}
 function table(rows, side) {
   if (!rows.length) return `<div class="empty">No ${side} setups meet the rules right now.</div>`;
   return `<table><tr><th>Stock</th><th>Price</th><th>Today</th><th>Entry</th><th>Stop</th><th>Target</th><th>Risk</th></tr>` +
-    rows.map(p => `<tr><td><b>${esc(p.sym)}</b><em class="score">score ${f2(p.score)}</em><span>${esc(p.name)} · ${esc(p.sector)}</span></td><td>${f2(p.ltp)}</td>
+    rows.map(p => `<tr><td><b>${esc(p.sym)}</b><em class="score">rules ${f2(p.score)}</em>${conf(p.conf) ? `<em class="cs ${p.conf.score < 50 ? "lo" : ""}" title="0-100 confluence score">${f2(p.conf.score)}/100 · ${esc(p.conf.setup)}</em>` : ""}<span>${esc(p.name)} · ${esc(p.sector)}</span></td><td>${f2(p.ltp)}</td>
       <td class="${p.pct >= 0 ? "up" : "down"}">${sg(p.pct)}</td><td>${f2(p.entry)}</td><td class="down">${f2(p.stop)}</td>
       <td class="up">${f2(p.target)}</td><td>${f2(p.risk_pct)}%</td></tr>
       <tr class="why"><td colspan="7">${p.why.map(esc).join(" · ")}</td></tr>
       <tr class="cf"><td colspan="7">${(p.confirm || []).map(c => `<span class="c ${c.pts > 0 ? "p" : "m"}">${c.pts > 0 ? "+" : "−"} ${esc(c.text)}</span>`).join("")}
+        ${confLine(p.conf)}
         ${p.news ? `<span class="nw"><i>${esc(p.news.tag)}</i>${new Date(p.news.time).toLocaleDateString("en-IN", {day: "numeric", month: "short"})} · ${/^https:\/\//.test(p.news.link || "") ? `<a href="${esc(p.news.link)}" target="_blank" rel="noopener">${esc(p.news.title)}</a>` : esc(p.news.title)} <span class="muted">${esc(p.news.source)}</span></span>` : ""}</td></tr>`).join("") + `</table>`;
 }
 function trades(rows) {

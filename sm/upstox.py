@@ -18,7 +18,8 @@ import pandas as pd
 
 API = "https://api.upstox.com"
 INSTRUMENTS = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
-INDEX_KEYS = {"^NSEI": "NSE_INDEX|Nifty 50", "^NSEBANK": "NSE_INDEX|Nifty Bank", "^BSESN": "BSE_INDEX|SENSEX"}
+INDEX_KEYS = {"^NSEI": "NSE_INDEX|Nifty 50", "^NSEBANK": "NSE_INDEX|Nifty Bank", "^BSESN": "BSE_INDEX|SENSEX",
+              "^INDIAVIX": "NSE_INDEX|India VIX"}
 KEYS, SERIES, PREV = {}, {}, {}       # yahoo symbol -> instrument key, 1-minute closes, previous close
 
 
@@ -99,6 +100,22 @@ def fetch(ysyms):
     return out
 
 
+def quotes(ysyms):
+    """{yahoo symbol: {"vwap", "volume", "ltp"}} from Upstox full quotes (500 a call): the day's VWAP (Upstox's
+    average_price) and volume so far, which the 1-minute closes do not carry. Indices give only ltp."""
+    k = keys()
+    want = [y for y in ysyms if y in k]
+    out = {}
+    for i in range(0, len(want), 500):
+        d = call("/v2/market-quote/quotes", instrument_key=",".join(k[y] for y in want[i:i + 500]))
+        by = {v.get("instrument_token"): v for v in d.values()}
+        for y in want[i:i + 500]:
+            v = by.get(k[y])
+            if v and v.get("last_price"):
+                out[y] = {"ltp": v["last_price"], "vwap": v.get("average_price") or None, "volume": v.get("volume") or 0}
+    return out
+
+
 _GATE = {"lock": threading.Lock(), "next": 0.0}
 
 
@@ -138,3 +155,6 @@ if __name__ == "__main__":
         print(y, "ltp", g["ltp"], "prev", g["prev"], "minutes", len(g["closes"]),
               "last", g["closes"].index[-1].tz_convert("Asia/Kolkata").strftime("%H:%M") if len(g["closes"]) else "-")
     assert "^NSEI" in got and len(got) == 3, list(got)
+    q = quotes(["RELIANCE.NS", "BAJAJ-AUTO.NS", "^INDIAVIX"])
+    print("full quotes:", {y: v for y, v in q.items()})
+    assert q.get("RELIANCE.NS", {}).get("vwap") and q["RELIANCE.NS"]["volume"] > 0, q

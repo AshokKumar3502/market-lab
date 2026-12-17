@@ -126,7 +126,8 @@ def load_daily(symbols, log=print):
             if len(past) >= 15:
                 rng = (past["high"] - past["low"]) / past["close"] * 100
                 out[s] = {"pdh": float(past["high"].iloc[-1]), "pdl": float(past["low"].iloc[-1]),
-                          "pdc": float(past["close"].iloc[-1]), "range": float(rng.iloc[-20:].mean())}
+                          "pdc": float(past["close"].iloc[-1]), "range": float(rng.iloc[-20:].mean()),
+                          "vol20": float(past["volume"].iloc[-20:].mean())}      # for relative volume (sm/intraday_scorer.py)
         except Exception:
             pass
         if i % 50 == 0:

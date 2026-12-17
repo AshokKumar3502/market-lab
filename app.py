@@ -16,6 +16,7 @@ import pandas as pd
 
 from sm import feed as F
 from sm import intraday as ID
+from sm import intraday_scorer as SC
 from sm import market as SMM
 from sx import live as L
 from sx import market as M
@@ -376,6 +377,7 @@ def intraday_view():
         name = (U.U["cls"].get(p["sym"]) or {}).get("name") or p.get("name") or p["sym"]
         word = name.split()[0].lower()      # the search also matches the bare symbol ("Fortis"): keep headlines naming the company
         p["news"] = next((h for h in N.stock(p["sym"], name) if word in h["title"].lower() or p["sym"].lower() in h["title"].lower()), None)
+    SC.score_all(w, snap, F.STATE.get("daily"), SMM.minute_now())    # the 0-100 confluence score shown on each alert
     with TRADE_LOCK:                        # the day's first picks, kept in data/ (the hosted site's cache keeps it between runs)
         f = SMM.DATA / "intraday_log.json"
         log = json.loads(f.read_text()) if f.exists() else {}

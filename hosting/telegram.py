@@ -7,6 +7,7 @@ Without TELEGRAM_CHAT_ID it uses the chat that last sent /start to the bot, and 
 Nothing is sent without TELEGRAM_BOT_TOKEN, or when the market is not open.
     python hosting/telegram.py --check     # self-check of the message text, sends nothing"""
 import base64
+from datetime import datetime, timedelta, timezone
 import html
 import json
 import os
@@ -41,25 +42,52 @@ def chat_id(token):
 
 
 def message(p, side, trade_no):
-    """One setup as a Telegram (HTML) message."""
+    """One setup as a Telegram (HTML) message: header with the setup and its 0-100 score, the market regime and
+    sector, the key metrics, the catalyst, reference levels, the trade levels and size, the score's pillars."""
     e = lambda s: html.escape(str(s if s is not None else ""))
     f2 = lambda v: f"{v:,.2f}" if isinstance(v, (int, float)) else "–"
-    head = "🟢 LONG setup" if side == "long" else "🔴 SHORT setup"
-    lines = [f"<b>{head}: {e(p['sym'])}</b>" + (f"  ⭐ today's trade #{trade_no}" if trade_no else ""),
-             f"{e(p.get('name'))} · {e(p.get('sector'))}",
-             f"Price {f2(p.get('ltp'))} ({(p.get('pct') or 0):+.2f}% today)",
-             f"Entry <b>{f2(p.get('entry'))}</b> · Stop <b>{f2(p.get('stop'))}</b> · Target <b>{f2(p.get('target'))}</b> · Risk {f2(p.get('risk_pct'))}%",
-             e(" · ".join(p.get("why") or []))]
+    c = p.get("conf") or {}
+    m, rg = c.get("metrics") or {}, c.get("regime") or {}
+    dot = "🟢" if side == "long" else "🔴"
+    head = (f"{dot} <b>{e(p['sym'])}</b> · {e(c.get('setup'))} · <b>{c['score']}/100</b>" if c.get("score") is not None
+            else f"{dot} <b>{'LONG' if side == 'long' else 'SHORT'} setup: {e(p['sym'])}</b>")
+    lines = [head + (f"  ⭐ today's trade #{trade_no}" if trade_no else ""),
+             f"{e(p.get('name'))} · {e(p.get('sector'))} · {f2(p.get('ltp'))} ({(p.get('pct') or 0):+.2f}% today)"]
+    sec = ""
     if p.get("sector_rank"):
         k, n, word = p["sector_rank"], p.get("sectors_n"), "strongest" if side == "long" else "weakest"
-        lines.append(f"🏆 <b>Sector leader</b>: {e(p.get('sector'))} is the {word} of {n} sectors today" if k == 1 else
-                     f"Sector: {e(p.get('sector'))} is #{k} {word} of {n} today, not the leader")
+        sec = f"🏆 Sector leader: {e(p.get('sector'))} {word} of {n}" if k == 1 else f"Sector {e(p.get('sector'))} #{k} {word} of {n}"
+    if rg:
+        vix = f" · VIX {rg['vix']:.1f}" if rg.get("vix") else ""
+        ad = f" · A/D {rg['ad']}" if rg.get("ad") else ""
+        lines.append(f"🧭 {rg['name']} (NIFTY {rg.get('nifty_fo', 0):+.2f}% from open{ad}{vix})" + (f" · {sec}" if sec else ""))
+    elif sec:
+        lines.append(sec)
+    if c:
+        oi = m.get("oi") or {}
+        vw = m.get("vwap")
+        bits = [f"RVOL {m['rvol']:.1f}x" if m.get("rvol") is not None else "RVOL n/a",
+                f"{abs(p['ltp'] / vw - 1) * 100:.2f}% {'above' if p['ltp'] > vw else 'below'} VWAP {f2(vw)}" if vw else "VWAP n/a",
+                (f"OI {oi.get('buildup') or 'no clear buildup'} ({oi.get('oi_chg', 0):+.1f}%) · PCR {oi.get('pcr') or '–'} · "
+                 f"walls C {f2(oi.get('call_wall'))} / P {f2(oi.get('put_wall'))} ({e(oi.get('date'))} close)") if oi else "OI n/a (check live feed)"]
+        lines.append("📊 " + " · ".join(bits))
+        if m.get("news"):
+            lines.append(f"📰 {e(m['news'])}")
+        lv = c.get("levels") or {}
+        fmt = lambda xs: ", ".join(f"{f2(v)} ({e(n)})" for n, v in xs) or "–"
+        if lv:
+            cf = lv.get("confirmation")
+            lines.append(f"🎯 Confirmation {f2(cf[1]) + ' (' + e(cf[0]) + ')' if cf else '–'} · Support {fmt(lv.get('support') or [])}"
+                         f" · Resistance {fmt(lv.get('resistance') or [])}")
+    lines += [f"Entry <b>{f2(p.get('entry'))}</b> · Stop <b>{f2(p.get('stop'))}</b> · Target <b>{f2(p.get('target'))}</b> · Risk {f2(p.get('risk_pct'))}%",
+              e(" · ".join(p.get("why") or []))]
     if p.get("entry") and p.get("stop") and p.get("target"):
         lines += plan(p["entry"], p["stop"], p["target"], side)
-    cf = [("✅ " if c["pts"] > 0 else "❌ ") + c["text"] for c in p.get("confirm") or []]
-    if cf:
-        lines.append(e("\n".join(cf)))
-    lines.append(f'<a href="{SITE}">Open the watchlist</a> · screening rules, not advice')
+    if c.get("pillars"):
+        w = {"regime": 15, "sector": 10, "news": 10, "gap": 15, "volume": 15, "structure": 15, "oi": 15}
+        lines.append("🧩 " + " · ".join(f"{k} {'–' if v is None else f'{v:g}'}/{w.get(k, '?')}" for k, v in c["pillars"].items()))
+    now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    lines.append(f'🕒 {now:%H:%M:%S} IST · <a href="{SITE}">Open the watchlist</a> · research screen, not advice')
     return "\n".join(lines)
 
 
@@ -117,19 +145,38 @@ def plan(entry, stop, target, side):
                   "💰 At " + " · at ".join(res), "⏰ Exit by 15:10 (Zerodha squares off MIS at 15:12)"]
 
 
-def new_setups(w, sent):
-    """[(pick, side, trade_no)] not yet sent today; marks them in sent ({date: [sym:side]})."""
+MIN_ALERT_SCORE = float(os.environ.get("MIN_ALERT_SCORE") or 0)   # 0: every setup is sent, with its score
+COOLDOWN_MIN, REALERT_JUMP = 30, 15
+
+
+def new_setups(w, sent, log=None):
+    """[(pick, side, trade_no)] to send now; marks them in sent ({date: [sym:side]}).
+    A setup is sent once per stock and side a day, when it passes the quality gate and scores MIN_ALERT_SCORE or more.
+    It is sent again only when 30 minutes have passed since its last alert and its score rose 15 or more or its
+    setup type changed (e.g. BREAKOUT to GAP-AND-GO). A flip to the other side is a new setup."""
     day = (w.get("time") or "")[:10]
     done = set(sent.setdefault(day, []))
+    last = {f"{a['sym']}:{a['side']}": a for a in log or [] if (a.get("time") or "")[:10] == day}
     trades = {(t["sym"], t["side"]): i + 1 for i, t in enumerate(w.get("trades") or [])}
     out = []
     for side in ("long", "short"):
         for p in w.get(side) or []:
-            k = f"{p['sym']}:{side}"
-            if k not in done:
-                out.append((p, side, trades.get((p["sym"], side))))
+            c, k = p.get("conf") or {}, f"{p['sym']}:{side}"
+            if c.get("gate") or (c.get("score") is not None and c["score"] < MIN_ALERT_SCORE):
+                continue
+            if k in done:
+                a = last.get(k)
+                if not a or not w.get("time") or not a.get("time"):
+                    continue
+                mins = (datetime.fromisoformat(w["time"]) - datetime.fromisoformat(a["time"])).total_seconds() / 60
+                jump = c.get("score") is not None and a.get("score") is not None and c["score"] >= a["score"] + REALERT_JUMP
+                if mins < COOLDOWN_MIN or not (jump or (c.get("setup") and a.get("setup") and c["setup"] != a["setup"])):
+                    continue
+                a["result"] = a.get("result") or {"how": "re-alerted"}       # its follow-up moves to the new alert
+            else:
                 done.add(k)
                 sent[day].append(k)
+            out.append((p, side, trades.get((p["sym"], side))))
     return out
 
 
@@ -168,11 +215,12 @@ def save_state(sent, log):
 
 def send(token, chat, w, sent, log):
     """Send w's setups not sent yet today; record them. Returns how many were sent."""
-    picks = new_setups(w, sent) if w.get("market") == "open" else []
+    picks = new_setups(w, sent, log) if w.get("market") == "open" else []
     for p, side, n in picks:
         api(token, "sendMessage", chat_id=chat, text=message(p, side, n), parse_mode="HTML", disable_web_page_preview="true")
         log.append({"time": w.get("time"), "sym": p["sym"], "side": side, "entry": p.get("entry"), "stop": p.get("stop"),
-                    "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n})
+                    "target": p.get("target"), "risk_pct": p.get("risk_pct"), "trade_no": n,
+                    "score": (p.get("conf") or {}).get("score"), "setup": (p.get("conf") or {}).get("setup")})
     return len(picks)
 
 
@@ -224,9 +272,35 @@ if __name__ == "__main__":
         first = new_setups(w, sent)
         assert [(x[0]["sym"], x[1], x[2]) for x in first] == [("PETRONET", "long", 1)] and new_setups(w, sent) == [], sent
         m = message(*first[0])
-        assert "Sector leader</b>: OIL &amp; GAS is the strongest of 14" in m, m
-        assert "#3 weakest of 14 today, not the leader" in message({**p, "sector_rank": 3}, "short", None)
-        assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "❌ IT sector" in m, m
+        assert "Sector leader: OIL &amp; GAS strongest of 14" in m and "LONG setup: PETRONET" in m, m   # no score: old header
+        assert "Sector OIL &amp; GAS #3 weakest of 14" in message({**p, "sector_rank": 3}, "short", None)
+        assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "IST" in m, m
+        # with the confluence score: header, regime, metrics, levels, pillars; missing OI and RVOL say so
+        conf = {"score": 82, "setup": "BREAKOUT", "gate": None,
+                "regime": {"name": "TRENDING BULL", "dir": 1, "nifty_fo": 0.45, "ad": 1.8, "vix": 14.16},
+                "metrics": {"rvol": None, "vwap": 335.0, "news": "Petronet <wins> order"},
+                "levels": {"confirmation": ("PDH", 336.0), "support": [("VWAP", 335.0)], "resistance": [("target", 341.0)]},
+                "pillars": {"regime": 15, "sector": 10, "news": 10, "gap": 0, "volume": None, "structure": 12.5, "oi": None}}
+        ms = message({**p, "conf": conf}, "long", 1)
+        assert "<b>PETRONET</b> · BREAKOUT · <b>82/100</b>" in ms and "TRENDING BULL (NIFTY +0.45% from open · A/D 1.8 · VIX 14.2)" in ms, ms
+        assert "RVOL n/a" in ms and "0.63% above VWAP 335.00" in ms and "OI n/a (check live feed)" in ms, ms
+        assert "📰 Petronet &lt;wins&gt; order" in ms and "Confirmation 336.00 (PDH)" in ms and "volume –/15" in ms, ms
+        # gate and threshold hold a setup back, without marking it sent
+        MIN_ALERT_SCORE = 70
+        q = {"time": "2026-12-15T06:00:00+00:00", "long": [{**p, "sym": "LOW", "conf": {**conf, "score": 60}},
+                                                         {**p, "sym": "GATED", "conf": {**conf, "gate": "price under ₹20"}}], "short": []}
+        st = {}
+        assert new_setups(q, st) == [] and st == {"2026-12-15": []}
+        # cooldown: the same setup again 20 min later with +20 is held; 40 min later with +20 it is re-sent
+        lg = [{"time": "2026-12-15T06:00:00+00:00", "sym": "PETRONET", "side": "long", "score": 72, "setup": "BREAKOUT"}]
+        st = {"2026-12-15": ["PETRONET:long"]}
+        hi = lambda t: {"time": t, "long": [{**p, "conf": {**conf, "score": 92}}], "short": []}
+        assert new_setups(hi("2026-12-15T06:20:00+00:00"), st, lg) == []
+        assert len(new_setups(hi("2026-12-15T06:40:00+00:00"), st, lg)) == 1 and lg[0]["result"] == {"how": "re-alerted"}
+        assert new_setups({**hi("2026-12-15T07:20:00+00:00"), "long": [{**p, "conf": {**conf, "score": 80}}]}, st,
+                          [{**lg[0], "result": None}]) == []          # +8 only, same setup: held
+        MIN_ALERT_SCORE = 0
+        print(ms)
         # GLENMARK 17 Dec: 500 // 20.80 = 24 shares. ₹1 lakh each way: brokerage 40 + STT 25 + NSE 5.94 + SEBI 0.20
         # + GST 8.31 + stamp 3 = ₹82.45 (Zerodha's calculator agrees)
         g = "\n".join(plan(3235.0, 3214.2, 3276.6, "long"))

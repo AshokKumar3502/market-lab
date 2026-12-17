@@ -70,13 +70,35 @@ def charges(buy, sell):
     return brk + 0.00025 * sell + exch + sebi + 0.18 * (brk + exch + sebi) + 0.00003 * buy
 
 
+def net(entry, px, qty, side):
+    """₹ result of qty shares from entry to px, after charges."""
+    sg = 1 if side == "long" else -1
+    buy, sell = (entry, px) if sg > 0 else (px, entry)
+    return sg * (px - entry) * qty - charges(buy * qty, sell * qty)
+
+
+def size(entry, stop, side):
+    """The most shares whose loss at the stop, charges included, stays within RISK."""
+    per = abs(entry - stop)
+    qty = int(RISK // per) if per else 0
+    while qty > 0 and -net(entry, stop, qty, side) > RISK:
+        qty -= 1
+    return qty
+
+
+def outcome(a, how, px, at):
+    """Follow-up for a sent alert: its stop or target hit, or the 15:10 exit."""
+    sg, e = (1 if a["side"] == "long" else -1), a["entry"]
+    R, qty = sg * (px - e) / abs(e - a["stop"]), size(e, a["stop"], a["side"])
+    head = {"target": "✅ TARGET hit", "stop": "🛑 STOP hit"}.get(how, "⏰ 15:10 exit")
+    return (f"{head}: <b>{html.escape(a['sym'])}</b> {a['side']} at {at} · {px:,.2f} (entry {e:,.2f}) · <b>{R:+.2f}R</b>"
+            + (f" · {qty} sh: <b>{'+' if (v := net(e, px, qty, a['side'])) >= 0 else '−'}₹{abs(v):,.0f}</b> after charges" if qty else ""))
+
+
 def plan(entry, stop, target, side):
     """The alert's stop, size and ₹ result lines, with the working shown."""
     sg, per = (1 if side == "long" else -1), abs(entry - stop)
-    at_stop = lambda q: q * per + charges(*((entry * q, stop * q) if sg > 0 else (stop * q, entry * q)))
-    qty = int(RISK // per) if per else 0
-    while qty > 0 and at_stop(qty) > RISK:          # the loss at the stop, charges included, stays within RISK
-        qty -= 1
+    qty = size(entry, stop, side)
     rs = lambda v: f"₹{v:,.0f}"
     src = "lowest low" if sg > 0 else "highest high"
     out = [f"📐 Stop = {src} of the last 30 min (6 five-min bars) = {stop:,.2f} → {per:,.2f} a share ({per / entry * 100:.2f}%)"]
@@ -84,9 +106,8 @@ def plan(entry, stop, target, side):
         return out + [f"🧮 One share risks {rs(per)}, more than the {rs(RISK)} limit: skip"]
     res = []
     for name, px in (("stop", stop), ("target", target)):
-        buy, sell = (entry, px) if sg > 0 else (px, entry)
-        c = charges(buy * qty, sell * qty)
-        res.append(f"{name} {sg * (px - entry) * qty:+,.0f} − {c:,.0f} charges = <b>{sg * (px - entry) * qty - c:+,.0f}</b>")
+        gross = sg * (px - entry) * qty
+        res.append(f"{name} {gross:+,.0f} − {gross - net(entry, px, qty, side):,.0f} charges = <b>{net(entry, px, qty, side):+,.0f}</b>")
     return out + [f"🧮 Qty <b>{qty}</b>: most shares whose loss at the stop, charges included, stays within {rs(RISK)} "
                   f"({rs(RISK)} ÷ {per:,.2f} = {int(RISK // per)}, less the charges) · order value {rs(qty * entry)}",
                   "💰 At " + " · at ".join(res), "⏰ Exit by 15:10 (Zerodha squares off MIS at 15:12)"]
@@ -206,7 +227,14 @@ if __name__ == "__main__":
         assert "Qty <b>20</b>" in g and "= 24, less" in g and "<b>-484</b>" in g and "lowest low" in g, g
         assert round(charges(100000, 100000), 2) == 82.45, charges(100000, 100000)
         assert "highest high" in "\n".join(plan(100, 101, 98, "short")) and "skip" in plan(20000, 19400, 21200, "long")[-1]
+        gl = {"sym": "GLENMARK", "side": "long", "entry": 3235.0, "stop": 3214.2, "target": 3276.6}
+        o = outcome(gl, "target", 3276.6, "12:55")
+        assert "TARGET hit" in o and "+2.00R" in o and "20 sh: <b>+₹763</b>" in o, o
+        s = outcome({**gl, "sym": "X", "side": "short", "entry": 100.0, "stop": 101.0}, "stop", 101.0, "12:00")
+        assert "STOP hit" in s and "-1.00R" in s and "<b>−₹4" in s, s
         print(m)
         print(g)
+        print(o)
+        print(s)
     else:
         main("--publish-only" in sys.argv)

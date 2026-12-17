@@ -1,4 +1,4 @@
-# Live Telegram alerts (hosting/live.py): one job from 09:16 to 14:01 IST sends each new intraday setup within
+# Live Telegram alerts (hosting/live.py): one job from 09:16 to 15:10 IST sends each new intraday setup within
 # seconds, with Upstox prices. Started by wake.yml in the morning; a site run starts it again if it is not running
 # during the session. While it runs the site runs only publish the alerts.
 name: Live alerts
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 359     # 09:16 to 15:10 IST is 354 minutes; GitHub allows 360
     env:
       PYTHONUTF8: "1"
     steps:

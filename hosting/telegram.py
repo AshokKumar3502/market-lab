@@ -50,11 +50,46 @@ def message(p, side, trade_no):
              f"Price {f2(p.get('ltp'))} ({(p.get('pct') or 0):+.2f}% today)",
              f"Entry <b>{f2(p.get('entry'))}</b> · Stop <b>{f2(p.get('stop'))}</b> · Target <b>{f2(p.get('target'))}</b> · Risk {f2(p.get('risk_pct'))}%",
              e(" · ".join(p.get("why") or []))]
+    if p.get("entry") and p.get("stop") and p.get("target"):
+        lines += plan(p["entry"], p["stop"], p["target"], side)
     cf = [("✅ " if c["pts"] > 0 else "❌ ") + c["text"] for c in p.get("confirm") or []]
     if cf:
         lines.append(e("\n".join(cf)))
     lines.append(f'<a href="{SITE}">Open the watchlist</a> · screening rules, not advice')
     return "\n".join(lines)
+
+
+RISK = float(os.environ.get("RISK_RUPEES") or 500)     # ₹ lost at the stop per trade: 1% of a ₹50,000 account
+
+
+def charges(buy, sell):
+    """Zerodha intraday (MIS) equity charges for one round trip, ₹: brokerage 0.03% capped at ₹20 an order,
+    STT 0.025% of the sell, NSE 0.00297% and SEBI 0.0001% of both, GST 18% on those three, stamp 0.003% of the buy."""
+    brk = min(20, 0.0003 * buy) + min(20, 0.0003 * sell)
+    exch, sebi = 0.0000297 * (buy + sell), 0.000001 * (buy + sell)
+    return brk + 0.00025 * sell + exch + sebi + 0.18 * (brk + exch + sebi) + 0.00003 * buy
+
+
+def plan(entry, stop, target, side):
+    """The alert's stop, size and ₹ result lines, with the working shown."""
+    sg, per = (1 if side == "long" else -1), abs(entry - stop)
+    at_stop = lambda q: q * per + charges(*((entry * q, stop * q) if sg > 0 else (stop * q, entry * q)))
+    qty = int(RISK // per) if per else 0
+    while qty > 0 and at_stop(qty) > RISK:          # the loss at the stop, charges included, stays within RISK
+        qty -= 1
+    rs = lambda v: f"₹{v:,.0f}"
+    src = "lowest low" if sg > 0 else "highest high"
+    out = [f"📐 Stop = {src} of the last 30 min (6 five-min bars) = {stop:,.2f} → {per:,.2f} a share ({per / entry * 100:.2f}%)"]
+    if qty < 1:
+        return out + [f"🧮 One share risks {rs(per)}, more than the {rs(RISK)} limit: skip"]
+    res = []
+    for name, px in (("stop", stop), ("target", target)):
+        buy, sell = (entry, px) if sg > 0 else (px, entry)
+        c = charges(buy * qty, sell * qty)
+        res.append(f"{name} {sg * (px - entry) * qty:+,.0f} − {c:,.0f} charges = <b>{sg * (px - entry) * qty - c:+,.0f}</b>")
+    return out + [f"🧮 Qty <b>{qty}</b>: most shares whose loss at the stop, charges included, stays within {rs(RISK)} "
+                  f"({rs(RISK)} ÷ {per:,.2f} = {int(RISK // per)}, less the charges) · order value {rs(qty * entry)}",
+                  "💰 At " + " · at ".join(res), "⏰ Exit by 15:10 (Zerodha squares off MIS at 15:12)"]
 
 
 def new_setups(w, sent):
@@ -164,6 +199,14 @@ if __name__ == "__main__":
         assert [(x[0]["sym"], x[1], x[2]) for x in first] == [("PETRONET", "long", 1)] and new_setups(w, sent) == [], sent
         m = message(*first[0])
         assert "&lt;Ltd&gt;" in m and "Stop <b>335.15</b>" in m and "today's trade #1" in m and "❌ IT sector" in m, m
+        # GLENMARK 17 Dec: 500 // 20.80 = 24 shares. ₹1 lakh each way: brokerage 40 + STT 25 + NSE 5.94 + SEBI 0.20
+        # + GST 8.31 + stamp 3 = ₹82.45 (Zerodha's calculator agrees)
+        g = "\n".join(plan(3235.0, 3214.2, 3276.6, "long"))
+        # 24 shares would lose 499 + 74 charges = 573; 21 lose 437 + 71 = 508; 20 lose 416 + 68 = 484, within 500
+        assert "Qty <b>20</b>" in g and "= 24, less" in g and "<b>-484</b>" in g and "lowest low" in g, g
+        assert round(charges(100000, 100000), 2) == 82.45, charges(100000, 100000)
+        assert "highest high" in "\n".join(plan(100, 101, 98, "short")) and "skip" in plan(20000, 19400, 21200, "long")[-1]
         print(m)
+        print(g)
     else:
         main("--publish-only" in sys.argv)

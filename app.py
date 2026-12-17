@@ -372,6 +372,11 @@ def intraday_view():
         return out
 
     snap = F.snapshot(paths=False)
+    if ID.C["ENTRY_MODE"] != "momentum":     # pullback entries need VWAP: Upstox's, one call for every stock (cached 30 s)
+        q = SC.live_quotes([r["sym"] for r in snap.get("stocks", [])])
+        for r in snap.get("stocks", []):
+            if (q.get(r["sym"]) or {}).get("vwap"):
+                r["vwap"] = q[r["sym"]]["vwap"]
     w = ID.build(snap, confirm=confirm)
     for p in w["long"] + w["short"]:
         name = (U.U["cls"].get(p["sym"]) or {}).get("name") or p.get("name") or p["sym"]

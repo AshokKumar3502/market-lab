@@ -29,6 +29,12 @@ PROFILES = {
         "MIN_NIFTY_MOVE": 0.0, "TARGET_R": 2.0, "BREAKEVEN_R": 1.0,
         "MAX_DAILY_ALERTS": 5, "ALERTS_PER_SECTOR": 1, "RANKER": "top5",
     },
+    "enhanced_noband": {           # enhanced without the 0.6x ADR ceiling (the 2-year replay found the band hurt)
+        "ENTRY_MODE": "both", "MIN_DISP": 0.2, "MAX_DISP": None, "PB_IMPULSE": 0.5, "PB_ZONE_PCT": 0.25,
+        "MIN_STOP_PCT": 0.75, "MAX_STOP_PCT": 2.0, "MIN_ENTRY_MIN": 15, "MAX_ENTRY_MIN": 135, "STRUCT_BARS": 6,
+        "MIN_NIFTY_MOVE": 0.0, "TARGET_R": 2.0, "BREAKEVEN_R": 1.0,
+        "MAX_DAILY_ALERTS": 5, "ALERTS_PER_SECTOR": 1, "RANKER": "top5",
+    },
     "loose": {                     # research net for the replay: everything near the rules is recorded
         "ENTRY_MODE": "both", "MIN_DISP": 0.2, "MAX_DISP": None, "PB_IMPULSE": 0.5, "PB_ZONE_PCT": 0.25,
         "MIN_STOP_PCT": 0.3, "MAX_STOP_PCT": 2.0, "MIN_ENTRY_MIN": 15, "MAX_ENTRY_MIN": 345, "STRUCT_BARS": 6,

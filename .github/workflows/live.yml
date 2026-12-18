@@ -10,6 +10,10 @@ on:
         description: "Only check the Upstox token (prints NIFTY and two stocks)"
         type: boolean
         default: false
+      watchlist:
+        description: "Only send the Top 5-8 watchlist from the last session's close (hosting/tomorrow.py)"
+        type: boolean
+        default: false
       test:
         description: "Only send a sample alert to Telegram (marked TEST)"
         type: boolean
@@ -56,4 +60,4 @@ jobs:
           INTRADAY_PROFILE: ${{ vars.INTRADAY_PROFILE }}  # baseline (default) or enhanced: sm/intraday_config.py
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python ${{ inputs.test && 'hosting/telegram.py --check --send' || inputs.check && '-m sm.upstox' || 'hosting/live.py' }}
+        run: python ${{ inputs.watchlist && 'hosting/tomorrow.py --morning' || inputs.test && 'hosting/telegram.py --check --send' || inputs.check && '-m sm.upstox' || 'hosting/live.py' }}

@@ -94,9 +94,9 @@ def message(rows, date):
     return "\n".join(lines)
 
 
-def main():
+def main(d=None):                                       # d: the session to list after (default today)
     from hosting import telegram as T
-    d = M.now_ist().date()
+    d = d or M.now_ist().date()
     if not M.is_trading_day(d):
         print("tomorrow: no session today")
         return
@@ -116,6 +116,7 @@ def main():
     def bars(s):
         try:
             b = F.daily_bars(s + ".NS", "1y")
+            b = b[[t.date() <= d for t in b.index.tz_convert(M.IST)]]    # a morning rerun drops today's bar
             return s, b if b.index[-1].tz_convert(M.IST).date() == d else None      # today's bar must be in
         except Exception:
             return s, None
@@ -155,4 +156,12 @@ if __name__ == "__main__":
         assert "Top 2 watchlist" in m and "<b>7 pts</b> (long bias)" in m and "call wall 105.00" in m and "untested" in m, m
         print(m)
     else:
-        sys.exit(main() or 0)
+        import datetime as dt
+        a, d = sys.argv, None
+        if "--date" in a:
+            d = dt.date.fromisoformat(a[a.index("--date") + 1])
+        elif "--morning" in a:                                 # the list for today, from the last session's close
+            d = M.now_ist().date() - dt.timedelta(1)
+            while not M.is_trading_day(d):
+                d -= dt.timedelta(1)
+        sys.exit(main(d) or 0)

@@ -1,7 +1,7 @@
 """Evening "Top 5-8 Tomorrow" research list for Telegram, from end-of-day data only: today's NSE F&O bhavcopy
 (futures OI build-up, PCR, call/put walls), NSE's delivery file (delivery %), and daily bars (NR7, inside day, close
-near the day's high/low, near the 52-week high/low). Each point is a fixed, visible rule; none of them has been
-backtested as a predictor, so the list says so. Research, not advice.
+near the day's high/low, near the 52-week high/low). Each point is a fixed, visible rule. Replayed on two years
+(sm/watchlist_backtest.py) the list had no edge after charges, and the message says so. Research, not advice.
     TELEGRAM_BOT_TOKEN=... python hosting/tomorrow.py         # after the F&O and delivery files are out (~19:00 IST)
     python hosting/tomorrow.py --check                         # self-check, sends nothing"""
 import csv
@@ -81,7 +81,9 @@ def message(rows, date):
     f2 = lambda v: f"{v:,.2f}" if isinstance(v, (int, float)) else "–"
     lines = [f"🌙 <b>Top {len(rows)} watchlist for the next session</b> (after the {date} close)",
              "End-of-day research list: F&amp;O build-up, delivery, NR7 / inside day, closes near highs / lows. "
-             "These rules are <b>untested</b> as predictors; the live rules still decide intraday alerts.", ""]
+             "<b>No proven edge:</b> over 2 years (Dec 2024 to Dec 2026) 51% of picks moved the way they leaned the next day, "
+             "averaging −0.02% after charges. Use it to see where positions built up, not as a reason to trade; "
+             "the live rules still decide intraday alerts.", ""]
     for i, x in enumerate(rows, 1):
         f = x["fo"]
         lv = (f"levels: today's high {f2(x['high'])} · low {f2(x['low'])}"
@@ -153,7 +155,7 @@ if __name__ == "__main__":
         rows = rank_tomorrow(fo, {"A": 55.0}, {"A": nr7, "B": nr7, "C": sh, "D": base}, {"A": "IT", "B": "IT", "C": "BANK", "D": "AUTO"})
         assert [x["sym"] for x in rows] == ["A", "C"], rows    # B: second IT; D: 1 pt + not enough
         m = message(rows, "2026-12-17")
-        assert "Top 2 watchlist" in m and "<b>7 pts</b> (long bias)" in m and "call wall 105.00" in m and "untested" in m, m
+        assert "Top 2 watchlist" in m and "<b>7 pts</b> (long bias)" in m and "call wall 105.00" in m and "No proven edge" in m, m
         print(m)
     else:
         import datetime as dt

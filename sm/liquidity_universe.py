@@ -58,6 +58,37 @@ def universe(rows, first, etfs=(), fo=()):
     return u
 
 
+def windows(days, lead=20, span=27):
+    """The fewest (from, to) spans of at most span + 1 days (one Upstox call each) that hold every day in `days` and the
+    `lead` days before it (10 sessions, for relative volume)."""
+    need, out = {d - timedelta(days=k) for d in days for k in range(lead + 1)}, []
+    while need:
+        to = max(need)
+        fr = max(min(need), to - timedelta(days=span))
+        out.append((fr, to))
+        need = {d for d in need if d < fr}
+    return out
+
+
+def part_file(s):
+    """5-minute bars of the stock's top-500 months only, so not under the replay's own (complete) file name."""
+    return M.DATA / "hist" / f"{s}.NS_minutes5_{B.UPSTOX_DAYS}_top500.pkl"
+
+
+def fetch_part(s, spans):
+    if part_file(s).exists():
+        return
+    got = []
+    for fr, to in spans:
+        try:
+            got.append(U.history(U.keys()[s + ".NS"], "minutes", 5, fr, to))
+        except TypeError:                                # no candles in that span (suspended): nothing to convert
+            pass
+    df = pd.concat(got).sort_index()
+    part_file(s).parent.mkdir(exist_ok=True)
+    df[~df.index.duplicated()].to_pickle(part_file(s))
+
+
 def main():
     t0, today = time.time(), M.now_ist().date()
     first = today - timedelta(days=B.UPSTOX_DAYS)
@@ -75,14 +106,18 @@ def main():
           f"{(x.t2 > 0).sum()} met the Tier 2 filters; {u[u.tier2].groupby('day').size().mean():.0f} Tier 2 stocks on an average day", flush=True)
     gone = x[~x.index.isin(have)]
     print(f"not on Upstox (delisted or renamed): {len(gone)}, {gone.days.sum() / x.days.sum() * 100:.1f}% of stock-days: {list(gone.index)[:40]}", flush=True)
+    spans = {s: windows(d) for s, d in u[u["sym"].isin(have)].groupby("sym")["day"]}
+    calls = sum(map(len, spans.values())) + len(have)
+    print(f"{calls} Upstox calls, about {calls / 3600:.1f} hours at one a second (every month of every stock would be "
+          f"{len(have) * (B.UPSTOX_DAYS // 28 + 2)})", flush=True)
     halt = lambda: time.time() - t0 > RUN_MIN * 60 or STOP_AT <= (M.now_ist().hour, M.now_ist().minute) < (15, 30)
 
     def bars(s):
         if halt():
             return "left"
         try:
-            for unit, n, back in (("minutes", 5, B.UPSTOX_DAYS), ("days", 1, B.UPSTOX_DAYS + 420)):
-                B.upstox_bars(s + ".NS", unit, n, back)
+            fetch_part(s, spans[s])
+            B.upstox_bars(s + ".NS", "days", 1, B.UPSTOX_DAYS + 420)
             return "ok"
         except Exception as ex_:
             print(f"{s}: {str(ex_)[:120]}", flush=True)
@@ -109,7 +144,11 @@ def check():
     assert list(d.index) == ["BIG", "FO", "NEW", "CHEAP", "LATE"] and d.turnover_cr["LATE"] == 1.0, d
     assert d.turnover_cr["NEW"] == round(700 * 39 / 60, 1), d         # listed 39 sessions before: the missing ones count as 0
     assert list(d.index[d.tier2]) == ["BIG", "NEW"] and u.day.min() == days[60], d
-    print("ok: earlier sessions only, ETFs out, F&O marked, Tier 2 filters")
+    D = lambda x: pd.Timestamp(x).date()
+    w = windows([D("2026-03-02"), D("2026-03-20"), D("2026-09-01")])
+    assert w == [(D("2026-08-05"), D("2026-09-01")), (D("2026-02-21"), D("2026-03-20")), (D("2026-02-10"), D("2026-02-20"))], w
+    assert len(windows(pd.date_range("2024-12-23", "2026-12-22").date)) == 27        # all two years: a call a month
+    print("ok: earlier sessions only, ETFs out, F&O marked, Tier 2 filters, only the months needed")
 
 
 if __name__ == "__main__":

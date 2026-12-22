@@ -16,6 +16,9 @@ A skipped stock takes no alert slot. Everything else is the enhanced profile; A,
           total still above 0 without its best 5 days.
 Not fully unseen: earlier tests, Step 1 included, already looked at year 2 of the baseline and of its stop bands.
 
+Result, 2026-12-23: REJECTED. Net R a trade at 0.10% slippage, year 1: baseline -0.205, A -0.142, B -0.232, C -0.097, D -0.220,
+so C was chosen. Year 2, C: 666 trades, -0.143 (baseline -0.245, random picks -0.142), t -3.22, profit factor 0.66.
+
     python ipv4_run.py sm.intraday_step2 --upstox 730 --step2 develop      # year 1, all four
     python ipv4_run.py sm.intraday_step2 --upstox 730 --step2 C            # year 2, the chosen one
     python -m sm.intraday_step2 --check"""

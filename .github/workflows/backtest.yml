@@ -16,6 +16,10 @@ on:
         description: "Only the Step 1 loss diagnosis of the enhanced rules (sm/intraday_diagnose.py)"
         type: boolean
         default: false
+      universe:
+        description: "Only the dated top-500 list and the extra stocks' bars (sm/liquidity_universe.py)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,10 +56,10 @@ jobs:
       - name: Replay
         env:
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-        run: python -u -W ignore ipv4_run.py ${{ inputs.diagnose && 'sm.intraday_diagnose' || 'sm.intraday_backtest' }} --upstox ${{ inputs.days }} --profile ${{ inputs.profiles }}
+        run: python -u -W ignore ipv4_run.py ${{ inputs.universe && 'sm.liquidity_universe' || inputs.diagnose && 'sm.intraday_diagnose' || 'sm.intraday_backtest' }} --upstox ${{ inputs.days }} --profile ${{ inputs.profiles }}
 
       - name: Before vs After
-        if: ${{ !inputs.diagnose }}
+        if: ${{ !inputs.diagnose && !inputs.universe }}
         run: |
           ls data/intraday_signals_upstox_*.csv | grep -v loose | xargs python -m sm.intraday_ablation
           if [ -f data/intraday_signals_upstox_loose.csv ]; then python -m sm.intraday_ablation --factors data/intraday_signals_upstox_loose.csv; fi
@@ -70,4 +74,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: intraday-signals
-          path: data/intraday_signals_upstox_*.csv
+          path: |
+            data/intraday_signals_upstox_*.csv
+            data/universe_top500.csv

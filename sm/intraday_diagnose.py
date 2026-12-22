@@ -154,8 +154,8 @@ def score_of(r, nf, today, vol20, fo, sector_n):
                     {"pdh": a["pdh"], "pdl": a["pdl"], "pdc": a["prev"], "vol20": vol20}, (i + 1) * 5)
 
 
-def main():
-    from .watchlist_backtest import day_files
+def load():
+    """Every stock's and NIFTY's bars from the replay, the sessions and each stock's sector."""
     meta, ind = F.fno_list(), F.industries()
     sector = {s: F.sector_of(s, ind.get(s, "")) for s in meta}
     if B.UPSTOX_DAYS:
@@ -165,6 +165,12 @@ def main():
     _, nifty = B.days_of("NIFTY", "^NSEI")
     days = sorted(nifty)
     print(f"{sum(bool(v) for v in data.values())} stocks, {len(days)} sessions {days[0]} to {days[-1]}", flush=True)
+    return data, nifty, days, sector
+
+
+def main():
+    from .watchlist_backtest import day_files
+    data, nifty, days, sector = load()
     today_of = lambda d: {s: v[d] for s, v in data.items() if d in v}
     tab = {d: day_table(d, nifty[d], today_of(d), sector) for d in days}
     print(f"{sum(map(len, tab.values()))} candidates failing at most one condition", flush=True)

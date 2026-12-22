@@ -20,12 +20,15 @@ on:
         description: "Only the dated top-500 list and the extra stocks' bars (sm/liquidity_universe.py)"
         type: boolean
         default: false
+      step2:
+        description: "Only Step 2 (sm/intraday_step2.py): develop = year 1, or the chosen letter = year 2, once"
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: backtest
+  group: backtest${{ inputs.step2 && '-step2' || '' }}   # Step 2 reads cached bars only, so it can run beside a download
   cancel-in-progress: false
 
 jobs:
@@ -55,17 +58,17 @@ jobs:
 
       - name: Replay
         env:
-          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-        run: python -u -W ignore ipv4_run.py ${{ inputs.universe && 'sm.liquidity_universe' || inputs.diagnose && 'sm.intraday_diagnose' || 'sm.intraday_backtest' }} --upstox ${{ inputs.days }} --profile ${{ inputs.profiles }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ !inputs.step2 && secrets.UPSTOX_ANALYTICS_TOKEN || '' }}
+        run: python -u -W ignore ipv4_run.py ${{ inputs.step2 && 'sm.intraday_step2' || inputs.universe && 'sm.liquidity_universe' || inputs.diagnose && 'sm.intraday_diagnose' || 'sm.intraday_backtest' }} --upstox ${{ inputs.days }} --profile ${{ inputs.profiles }} ${{ inputs.step2 && format('--step2 {0}', inputs.step2) || '' }}
 
       - name: Before vs After
-        if: ${{ !inputs.diagnose && !inputs.universe }}
+        if: ${{ !inputs.diagnose && !inputs.universe && !inputs.step2 }}
         run: |
           ls data/intraday_signals_upstox_*.csv | grep -v loose | xargs python -m sm.intraday_ablation
           if [ -f data/intraday_signals_upstox_loose.csv ]; then python -m sm.intraday_ablation --factors data/intraday_signals_upstox_loose.csv; fi
 
       - name: Keep the downloaded bars
-        if: always()
+        if: ${{ always() && !inputs.step2 }}
         uses: actions/cache/save@v4
         with:
           path: data/hist

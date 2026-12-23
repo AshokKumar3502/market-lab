@@ -261,8 +261,8 @@ if __name__ == "__main__":
         a, d = sys.argv, None
         if "--date" in a:
             d = dt.date.fromisoformat(a[a.index("--date") + 1])
-        elif "--morning" in a:                                 # the list for today, from the last session's close
-            d = M.now_ist().date() - dt.timedelta(1)
+        elif "--morning" in a:                                 # on demand: the last session whose files are out (~19:00 IST)
+            d = M.now_ist().date() - dt.timedelta(M.now_ist().hour < 19)
             while not M.is_trading_day(d):
                 d -= dt.timedelta(1)
         sys.exit(main(d) or 0)

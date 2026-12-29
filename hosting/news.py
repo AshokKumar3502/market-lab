@@ -43,6 +43,7 @@ KINDS = [(k, mood, re.compile(rx, re.I)) for k, mood, rx in (        # first mat
 NO_SIDE = [k for k, _, _ in KINDS].index("Fund raising")      # from here on the news gives no side by itself
 
 LEGAL = re.compile(r"^\W*(voluntary )?(intimation|disclosures?)( of event or information)? (pursuant to|under) reg.*?regulations?,? ?2015\W*(\(?the +listing regulations *\)?)?\W*", re.I)
+PRESS = re.compile(r"^\W*(?:an? |the )?press release(?: dated [\w ]+, \d{4})?,? titled\W*(.*?)[\"'”’\s]*$", re.I | re.S)      # keep the title only
 ASKED = re.compile(r"^The Exchange has sought clarification from .*?captioned\W*", re.I)
 
 
@@ -83,7 +84,7 @@ def short(text, n):
 
 def line(x, n=130):
     link = f'<a href="{html.escape(x["link"], quote=True)}">{html.escape(x["kind"])}</a>' if x["link"].startswith("https://") else html.escape(x["kind"])
-    return f"{x['mood']} {x['time']} {link}" + (f": {html.escape(short(x['text'], n))}" if x["text"] else "")
+    return f"{x['mood']} {x['time']} {link}" + (f": {html.escape(short(PRESS.sub(r'\1', x['text']), n))}" if x["text"] else "")
 
 
 def names_of(companies):
@@ -107,7 +108,7 @@ def side_of(x, pc):
         return "long" if good else "short", f"{word} news" + (f", price {pc:+.1f}% today" if early else " after the close")
     if early and abs(pc) >= 1 and x["rank"] < NO_SIDE:
         return "long" if pc > 0 else "short", f"news, price {pc:+.1f}% today"
-    return None, "news, no clear side"
+    return None, ""
 
 
 def plan(lists, got, due, px, d, nxt):
@@ -136,7 +137,7 @@ def plan(lists, got, due, px, d, nxt):
         for k, (s, n, why) in enumerate(side[sd][:n_max], 1):
             p, tag = px[s], "" if px[s]["fo"] else " (non-F&amp;O)" if sd != "short" else " (non-F&amp;O: check if you can short it)"
             out.append(f"{k}. <b>{e(s)}</b>" + (f" {sg[0]} <b>{p[sg[1]]:,.2f}</b>" if sg else "") + tag + (" ⚠️ board meeting that day" if s in due else ""))
-            out.append(f"   {e(why)}")
+            out += [f"   {e(why)}"] if why else []
             if n:
                 out.append("   📰 " + line(n, 90).split(" ", 1)[1])
         return out
@@ -149,7 +150,7 @@ def plan(lists, got, due, px, d, nxt):
         if due:
             out += ["", f"📅 <b>Results or board meeting on {nxt:%d %b}</b> (can jump either way)", ", ".join(f"{e(s)} ({e(short(p, 40))})" for s, p in sorted(due.items(), key=lambda r: -px[r[0]]["cr"])[:N_DUE])]
         return "\n".join(out + ["\nResearch screen, not advice."])
-    n_side, n_wait = 20, 6
+    n_side, n_wait = 20, 12
     while len(html.unescape(re.sub(r"<[^>]+>", "", text(n_side, n_wait)))) > 4000 and n_side > 3:      # Telegram takes 4,096 characters
         n_side, n_wait = (n_side, n_wait - 1) if n_wait > 2 else (n_side - 1, n_wait)
     return text(n_side, n_wait)
@@ -221,6 +222,7 @@ def check():
     many = {f"S{k}": [{**g["SOLARINDS"][0], "text": "x" * 200}] for k in range(60)}
     assert len(re.sub(r"<[^>]+>", "", plan(([], []), many, {}, {s: P(2.0) for s in many}, d, d))) < 4096
     assert plan(([], []), {}, {}, {}, d, d) is None and "A &amp; B" in line(g["TINY"][0])
+    assert line({**N("🟢", "08:10"), "kind": "Order win", "link": "", "text": 'a press release dated December 29, 2026, titled "SPML Infra secures Rs. 532 Crore order"'}).endswith(": SPML Infra secures Rs. 532 Crore order")
     print(m)
 
 

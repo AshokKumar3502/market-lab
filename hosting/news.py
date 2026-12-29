@@ -138,8 +138,8 @@ def plan(lists, got, due, px, d, nxt):
             p, tag = px[s], "" if px[s]["fo"] else " (non-F&amp;O)" if sd != "short" else " (non-F&amp;O: check if you can short it)"
             out.append(f"{k}. <b>{e(s)}</b>" + (f" {sg[0]} <b>{p[sg[1]]:,.2f}</b>" if sg else "") + tag + (" ⚠️ board meeting that day" if s in due else ""))
             out += [f"   {e(why)}"] if why else []
-            if n:
-                out.append("   📰 " + line(n, 90).split(" ", 1)[1])
+            asked = [x for x in got.get(s, [])[1:] if x["text"].startswith("NSE asked about")][:1]       # a doubt about the company: never hidden
+            out += ["   📰 " + line(x, 90).split(" ", 1)[1] for x in ([n] if n else []) + asked]
         return out
 
     def text(n_side, n_wait):
@@ -219,6 +219,8 @@ def check():
     assert "TINY" not in m and "NOBODY" not in m and "No proven edge" in m, m
     m2 = plan(([R("SOLARINDS", "short")], []), g, {}, px, d, d + timedelta(1))           # good news against a short lean: no side
     assert "🔴 SHORT" not in m2 and "says the opposite" in m2, m2
+    q = {**g["SOLARINDS"][0], "text": "NSE asked about a news report: fraud"}
+    assert "news report: fraud" in plan(([], []), {"SOLARINDS": [g["SOLARINDS"][0], q]}, {}, px, d, d)
     many = {f"S{k}": [{**g["SOLARINDS"][0], "text": "x" * 200}] for k in range(60)}
     assert len(re.sub(r"<[^>]+>", "", plan(([], []), many, {}, {s: P(2.0) for s in many}, d, d))) < 4096
     assert plan(([], []), {}, {}, {}, d, d) is None and "A &amp; B" in line(g["TINY"][0])

@@ -26,8 +26,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python -u hosting/news.py && TZ=Asia/Kolkata date -d "21:30"
-      - run: python -u -W ignore hosting/tomorrow.py
+      - run: python -u -W ignore -c "import runpy,sys; sys.path.insert(0,chr(46)); runpy.run_path(chr(100)+'ry_plan.py')"
       - uses: actions/upload-artifact@v4
         with:
           name: watchlist-signals

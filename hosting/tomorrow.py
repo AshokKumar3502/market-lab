@@ -151,25 +151,21 @@ def message(rows, date, outside=False, news=None):       # news: {SYM: line in H
               + (f" · put wall {f2(f.get('put_wall'))}" if f.get("put_wall") else "")
               + (f" · PCR {f['pcr']}" if f.get("pcr") else "")
               + (f" · ₹{f['cr']:,.0f} crore a day" if f.get("cr") else ""))
-        lines += [f"{i}. {'🟢' if x['side'] == 'long' else '🔴'} <b>{e(x['sym'])}</b> · {e(x['sector'])} · {f2(x['close'])} · "
-                  f"<b>{x['points']} pts</b> ({x['side']} bias)", "   " + e(" · ".join(x["why"])), "   " + lv]
+        lines += [f"{i}. {'🟢 LONG' if x['side'] == 'long' else '🔴 SHORT'} <b>{e(x['sym'])}</b> · {e(x['sector'])} · {f2(x['close'])} · "
+                  f"<b>{x['points']} pts</b>", "   " + e(" · ".join(x["why"])), "   " + lv]
         if (news or {}).get(x["sym"]):
             lines.append("   " + news[x["sym"]])
     lines.append("\nResearch screen, not advice.")
     return "\n".join(lines)
 
 
-def main(d=None):                                       # d: the session to list after (default today)
-    from hosting import telegram as T
-    d = d or M.now_ist().date()
-    if not M.is_trading_day(d):
-        print("tomorrow: no session today")
-        return
+def lists(d):
+    """(the F&O list, the list outside F&O) after session d, or None while NSE's F&O file is not out."""
     try:
         fo = SC.parse_fo(M.get(SC.FO_URL % f"{d:%Y%m%d}", 60), str(d))
     except Exception as ex:
         print(f"tomorrow: F&O file for {d} not out yet ({str(ex)[:120]})")
-        return 1                                        # the workflow tries again later
+        return None
     day = ""
     try:
         day = M.get(DELIV_URL % f"{d:%d%m%Y}", 60).decode()
@@ -196,6 +192,23 @@ def main(d=None):                                       # d: the session to list
     print(f"tomorrow: {len(fo)} F&O stocks, {sum(v is not None for v in daily.values())} with today's bar, {len(rows)} listed")
     if len(rows) < N_MIN:
         print(f"tomorrow: fewer than {N_MIN} with {MIN_POINTS}+ points; sending what there is")
+    try:
+        return rows, outside_fo(day, d, fo, deliv, load) if day else []
+    except Exception as ex:
+        print(f"tomorrow: no list outside F&O ({str(ex)[:120]})")
+        return rows, []
+
+
+def main(d=None):                                       # d: the session to list after (default today)
+    from hosting import telegram as T
+    d = d or M.now_ist().date()
+    if not M.is_trading_day(d):
+        print("tomorrow: no session today")
+        return
+    got = lists(d)
+    if got is None:
+        return 1                                        # the workflow tries again later
+    rows, more = got
     tc = T.setup()
 
     def send(text):
@@ -203,7 +216,7 @@ def main(d=None):                                       # d: the session to list
             T.api(tc[0], "sendMessage", chat_id=tc[1], text=text, parse_mode="HTML", disable_web_page_preview="true")
             print("tomorrow: sent")
 
-    def news(rows):                                     # today's filing or headline for each stock; a list goes out without it too
+    def news(rows):                                     # today's filing for each stock; a list goes out without it too
         try:
             from hosting import news as N
             return N.notes([x["sym"] for x in rows])
@@ -212,7 +225,6 @@ def main(d=None):                                       # d: the session to list
     if rows:
         send(message(rows, d, news=news(rows)))
     try:                                                # must not fail the run: the retry would send the F&O list again
-        more = outside_fo(day, d, fo, deliv, load) if day else []
         if more:
             send(message(more, d, True, news(more)))
     except Exception as ex:
@@ -251,7 +263,7 @@ if __name__ == "__main__":
         rows = rank_tomorrow(fo, {"A": 55.0}, {"A": nr7, "B": nr7, "C": sh, "D": base}, {"A": "IT", "B": "IT", "C": "BANK", "D": "AUTO"})
         assert [x["sym"] for x in rows] == ["A", "C"], rows    # B: second IT; D: 1 pt + not enough
         m = message(rows, "2026-12-17")
-        assert "Top 2 watchlist" in m and "<b>7 pts</b> (long bias)" in m and "call wall 105.00" in m and "No proven edge" in m, m
+        assert "Top 2 watchlist" in m and "🟢 LONG <b>A</b>" in m and "🔴 SHORT <b>C</b>" in m and "<b>7 pts</b>" in m and "call wall 105.00" in m and "No proven edge" in m, m
         print(m)
         row = {"SERIES": "EQ", "PREV_CLOSE": "200", "CLOSE_PRICE": "208", "TURNOVER_LACS": "9000", "TTL_TRD_QNTY": "3e6"}
         no = {"BE": {"SERIES": "BE"}, "THIN": {"TURNOVER_LACS": "2400"}, "CHEAP": {"PREV_CLOSE": "90", "CLOSE_PRICE": "93"}, "FLAT": {"CLOSE_PRICE": "201"},

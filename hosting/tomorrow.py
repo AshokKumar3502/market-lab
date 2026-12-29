@@ -39,8 +39,22 @@ def parse_deliv(text):
     return out
 
 
-def movers(day, companies, bands, watch, fo):
-    """{SYM: (price change %, shares traded)} of companies outside F&O that moved 1% or more on a turnover of MIN_CR or
+def nse_tables(d):
+    """NSE's company list, price bands and ASM / GSM list (of day d, or of the last session before it)."""
+    from datetime import timedelta
+    get = lambda path: table(M.get(NSE + path, 60).decode())
+    for k in range(6):
+        try:
+            watch = get(f"content/cm/REG1_IND{d - timedelta(k):%d%m%y}.csv")
+            break
+        except Exception:
+            if k == 5:
+                raise
+    return get("content/equities/EQUITY_L.csv"), get("content/equities/sec_list.csv"), watch
+
+
+def movers(day, companies, bands, watch, fo, least=1):
+    """{SYM: (price change %, shares traded)} of companies outside F&O that moved `least` % or more on a turnover of MIN_CR or
     more, from NSE's tables. Left out: trade-to-trade series, ASM / GSM, 2% and 5% price bands, a close within 2% of the limit."""
     names, band = {r["SYMBOL"] for r in companies}, {r["Symbol"]: r["Band"] for r in bands if r["Series"] == "EQ"}
     clear = {r["Symbol"] for r in watch if all(v == "100" for k, v in r.items() if k == "GSM" or "ASM" in k)}      # 100 = not under it
@@ -51,7 +65,7 @@ def movers(day, companies, bands, watch, fo):
             continue
         close, limit = float(r["CLOSE_PRICE"]), float("inf") if band[s] == "No Band" else float(band[s])
         pc = (close / float(r["PREV_CLOSE"]) - 1) * 100
-        if close >= MIN_PRICE_X and float(r["TURNOVER_LACS"]) >= MIN_CR * 100 and limit > 5 and 1 <= abs(pc) < limit - 2:
+        if close >= MIN_PRICE_X and float(r["TURNOVER_LACS"]) >= MIN_CR * 100 and limit > 5 and least <= abs(pc) < limit - 2:
             out[s] = (round(pc, 1), float(r["TTL_TRD_QNTY"]))
     return out
 
@@ -118,7 +132,7 @@ def rank_tomorrow(fo, deliv, daily, sector):
     return out
 
 
-def message(rows, date, outside=False):
+def message(rows, date, outside=False, news=None):       # news: {SYM: line in HTML}
     e = html.escape
     f2 = lambda v: f"{v:,.2f}" if isinstance(v, (int, float)) else "–"
     lines = [f"🌙 <b>Top {len(rows)} outside F&amp;O for the next session</b> (after the {date} close)",
@@ -139,6 +153,8 @@ def message(rows, date, outside=False):
               + (f" · ₹{f['cr']:,.0f} crore a day" if f.get("cr") else ""))
         lines += [f"{i}. {'🟢' if x['side'] == 'long' else '🔴'} <b>{e(x['sym'])}</b> · {e(x['sector'])} · {f2(x['close'])} · "
                   f"<b>{x['points']} pts</b> ({x['side']} bias)", "   " + e(" · ".join(x["why"])), "   " + lv]
+        if (news or {}).get(x["sym"]):
+            lines.append("   " + news[x["sym"]])
     lines.append("\nResearch screen, not advice.")
     return "\n".join(lines)
 
@@ -186,29 +202,27 @@ def main(d=None):                                       # d: the session to list
         if tc:
             T.api(tc[0], "sendMessage", chat_id=tc[1], text=text, parse_mode="HTML", disable_web_page_preview="true")
             print("tomorrow: sent")
+
+    def news(rows):                                     # today's filing or headline for each stock; a list goes out without it too
+        try:
+            from hosting import news as N
+            return N.notes([x["sym"] for x in rows])
+        except Exception as ex:
+            print(f"tomorrow: no news lines ({str(ex)[:120]})")
     if rows:
-        send(message(rows, d))
+        send(message(rows, d, news=news(rows)))
     try:                                                # must not fail the run: the retry would send the F&O list again
         more = outside_fo(day, d, fo, deliv, load) if day else []
         if more:
-            send(message(more, d, True))
+            send(message(more, d, True, news(more)))
     except Exception as ex:
         print(f"tomorrow: list outside F&O not sent ({str(ex)[:120]})")
 
 
 def outside_fo(day, d, fo, deliv, load):
     """The list for high-volume stocks outside F&O."""
-    from datetime import timedelta
-    get = lambda path: table(M.get(NSE + path, 60).decode())
-    for k in range(6):                                  # NSE's ASM / GSM list of today, or of the last session before it
-        try:
-            watch = get(f"content/cm/REG1_IND{d - timedelta(k):%d%m%y}.csv")
-            break
-        except Exception:
-            if k == 5:
-                raise
-    mv = movers(table(day), get("content/equities/EQUITY_L.csv"), get("content/equities/sec_list.csv"), watch, fo)
-    ind = {r["Symbol"]: r["Industry"] for r in get("content/indices/ind_niftytotalmarket_list.csv")}
+    mv = movers(table(day), *nse_tables(d), fo)
+    ind = {r["Symbol"]: r["Industry"] for r in table(M.get(NSE + "content/indices/ind_niftytotalmarket_list.csv", 60).decode())}
     daily = load(mv)
     lean = {s: f for s, (pc, qty) in mv.items() if (f := volume_lean(pc, qty, daily[s]))}
     rows = rank_tomorrow(lean, deliv, daily, {s: F.sector_of(s, ind.get(s, "")) for s in lean})
@@ -254,6 +268,7 @@ if __name__ == "__main__":
         side, pts, why = points(v, 60.0, vb)
         assert (side, pts, why[0]) == ("long", 5, "+4.0% on 2.0x the usual volume"), (side, pts, why)       # + near the high, 52-week high, delivery
         m = message(rank_tomorrow({"OK": v}, {}, {"OK": vb}, {}), "2026-12-17", True)
+        assert message(rows, "2026-12-17", news={"A": "📰 x"}).count("📰 x") == 1
         assert "Top 1 outside F&amp;O" in m and "Not tested" in m and "crore a day" in m and "OI" not in m, m
         print(m)
     else:

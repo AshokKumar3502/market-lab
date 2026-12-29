@@ -168,3 +168,12 @@ jobs:
             sleep 600
           done
           echo "tomorrow: NSE files not out by 21:30 IST, no list today"
+      - name: News for the next session to Telegram, at 21:30 IST (most filings come after the close)
+        if: ${{ !cancelled() }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          s=$(( $(TZ=Asia/Kolkata date -d "21:30" +%s) - $(date +%s) ))
+          [ "$s" -gt 0 ] && sleep "$s"
+          python -u hosting/news.py

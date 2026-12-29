@@ -168,7 +168,7 @@ jobs:
             sleep 600
           done
           echo "tomorrow: NSE files not out by 21:30 IST, no list today"
-      - name: News for the next session to Telegram, at 21:30 IST (most filings come after the close)
+      - name: LONG / SHORT / WAIT with news to Telegram, at 21:30 IST (most filings come after the close)
         if: ${{ !cancelled() }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

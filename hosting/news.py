@@ -1,12 +1,13 @@
 """LONG or SHORT for the next session, for Telegram: both evening lists (hosting/tomorrow.py) with today's company filings
 (NSE's public announcements feed) beside each stock, more stocks whose news gives a side, and the results and board
 meetings due next. Covers F&O stocks and the high-volume stocks outside F&O. The kind of news is read from the filing's
-subject and text by fixed words; 🟢 / 🔴 is how such news is usually read (side_of() turns it into a side). Not replayed on past data, and the message says so. Research, not advice.
+subject and text by fixed words; 🟢 / 🔴 is how such news is usually read (side_of() turns it into a side; behind bad news the filing itself is read, and "no material impact" means no side). Not replayed on past data, and the message says so. Research, not advice.
     TELEGRAM_BOT_TOKEN=... python hosting/news.py       # about 21:30 IST: most filings come after the close
     python hosting/news.py --check                       # self-check, sends nothing
 Limits: the feed holds the current day only, so a filing made later that night is not seen; many filings give no detail
 beyond their subject."""
 import html
+import io
 import json
 import re
 import sys
@@ -44,6 +45,9 @@ NO_SIDE = [k for k, _, _ in KINDS].index("Fund raising")      # from here on the
 
 LEGAL = re.compile(r"^\W*(voluntary )?(intimation|disclosures?)( of event or information)? (pursuant to|under) reg.*?regulations?,? ?2015\W*(\(?the +listing regulations *\)?)?\W*", re.I)
 PRESS = re.compile(r"^\W*(?:an? |the )?press release(?: dated [\w ]+, \d{4})?,? titled\W*(.*?)[\"'”’\s]*$", re.I | re.S)      # keep the title only
+# the filing's own words that the matter is small; "the material impact is being assessed" must not match
+MILD = re.compile(r"\b(no|without( any)?|not (have|had|having|expect(ed)?( to have)?|likely to have|anticipate|foresee|envisage)( any| a)?) (\w+ )?(material|significant)( \w+){0,3}? (impact|effect)\b|"
+                  r"\bnot (materially|significantly) (impact|affect)|\b(impact|effect)\b[^.;]{0,60}\b(is|are|was|be) (not (material|significant)|immaterial|insignificant|negligible|nil)\b", re.I)
 ASKED = re.compile(r"^The Exchange has sought clarification from .*?captioned\W*", re.I)
 
 
@@ -97,15 +101,35 @@ def notes(syms):
     return {s: "📰 " + line(got[s][0], 110) for s in syms if s in got}
 
 
+def mild(x):
+    """Does the filing behind x say there is no material impact? None when it cannot be read (a scan, or NSE did not answer)."""
+    text, link = "", x["link"]
+    try:
+        if link.startswith("https://nsearchives.nseindia."):
+            raw = M.get(link, 40)
+            if raw[:5] == b"%PDF-":
+                from pypdf import PdfReader
+                raw = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(raw)).pages[:8])
+            else:                                       # XBRL
+                raw = html.unescape(re.sub(r"<[^>]+>", " ", raw.decode("utf-8", "replace")))
+            text = " ".join(raw.split())
+    except Exception as ex:
+        print(f"news: filing not read ({str(ex)[:100]})")
+    return bool(MILD.search(text)) if len(text) > 200 else None
+
+
 def side_of(x, pc):
     """("long" | "short" | None, reason) for a stock with news x and a change of pc % today: good or bad news gives the side
     unless the price already went the other way; other news takes the side of a 1% move, if it came before the close."""
+    if x.get("mild"):
+        return None, "bad news, but the filing says no material impact"
     early, good = x["time"] < CLOSE, x["mood"] == "🟢"
     if x["mood"] != "⚪":
         word = "good" if good else "bad"
         if early and (pc <= 0 if good else pc >= 0):
             return None, f"{word} news, but the price moved {pc:+.1f}%"
-        return "long" if good else "short", f"{word} news" + (f", price {pc:+.1f}% today" if early else " after the close")
+        return "long" if good else "short", (f"{word} news" + (f", price {pc:+.1f}% today" if early else " after the close")
+                                             + (" (filing not readable here: open it first)" if x.get("mild", 0) is None else ""))
     if early and abs(pc) >= 1 and x["rank"] < NO_SIDE:
         return "long" if pc > 0 else "short", f"news, price {pc:+.1f}% today"
     return None, ""
@@ -119,8 +143,8 @@ def plan(lists, got, due, px, d, nxt):
     for r in [*lists[0], *lists[1]]:
         s, n = r["sym"], news(r["sym"])
         if s in px:
-            against = n and n["mood"] == ("🔴" if r["side"] == "long" else "🟢")
-            side[None if against else r["side"]].append((s, n, f"{r['points']} pts: {r['why'][0]}" if not against else
+            against = n and n["mood"] == ("🔴" if r["side"] == "long" else "🟢") and not n.get("mild")
+            side[None if against else r["side"]].append((s, n, f"{r['points']} pts: {r['why'][0]}" + (" · filing: no material impact" if n and n.get("mild") else "") if not against else
                                                          f"the list says {r['side'].upper()}, the news says the opposite"))
     listed = {r["sym"] for r in [*lists[0], *lists[1]]}
     picks = sorted(((s, v[0]) for s, v in got.items() if s in px and s not in listed and v[0]["text"]),      # no detail: nothing to act on
@@ -138,8 +162,8 @@ def plan(lists, got, due, px, d, nxt):
             p, tag = px[s], "" if px[s]["fo"] else " (non-F&amp;O)" if sd != "short" else " (non-F&amp;O: check if you can short it)"
             out.append(f"{k}. <b>{e(s)}</b>" + (f" {sg[0]} <b>{p[sg[1]]:,.2f}</b>" if sg else "") + tag + (" ⚠️ board meeting that day" if s in due else ""))
             out += [f"   {e(why)}"] if why else []
-            if n:
-                out.append("   📰 " + line(n, 90).split(" ", 1)[1])
+            asked = [x for x in got.get(s, [])[1:] if x["text"].startswith("NSE asked about")][:1]       # a doubt about the company: never hidden
+            out += ["   📰 " + line(x, 90).split(" ", 1)[1] for x in ([n] if n else []) + asked]
         return out
 
     def text(n_side, n_wait):
@@ -172,6 +196,10 @@ def main():
                         "pc": (f(r, "CLOSE_PRICE") / f(r, "PREV_CLOSE") - 1) * 100, "fo": r["SYMBOL"] in fo}
           for r in day if r["SERIES"] == "EQ" and r["SYMBOL"] in ok}
     got = filings(M.get(FEED, 60), names_of(eq))
+    for s, v in got.items():
+        if s in px and v[0]["mood"] == "🔴":            # bad news ranks first
+            v[0]["mild"] = mild(v[0])
+            print(f"news: {s} bad news, filing says no material impact: {v[0]['mild']}")
     try:
         due = {r["symbol"]: r["purpose"] for r in json.loads(M.get(EVENTS, 30)) if datetime.strptime(r["date"], "%d-%b-%Y").date() == nxt}
     except Exception as ex:                             # NSE's site may refuse a server: the rest still goes out
@@ -209,6 +237,12 @@ def check():
     assert [side_of(*a)[0] for a in ((N("🟢", "14:41"), 2.0), (N("🟢", "14:41"), -1.0), (N("🟢", "19:00"), -1.0), (N("🔴", "10:00"), -3.0), (N("🔴", "10:00"), 1.0),
                                      (N("⚪", "10:00"), 1.5), (N("⚪", "10:00"), 0.5), (N("⚪", "19:00"), 5.0), (N("⚪", "10:00", NO_SIDE), 5.0))] == [
         "long", None, "long", "short", None, "long", None, None, None]
+    assert all(MILD.search(t) for t in ("There is no material impact on the financials", "will not have any material adverse impact on operations", "does not have a significant financial impact",
+                                        "without any material impact", "operations were not materially affected", "the impact of the fire is not material", "the financial impact is negligible"))
+    assert not any(MILD.search(t) for t in ("the material impact is being assessed", "not in a position to assess the material impact", "has a material impact on production",
+                                            "no injuries were reported. There will be a material impact", "the impact is not known"))
+    bad = lambda v: {**N("🔴", "10:00", 0), "mild": v}
+    assert side_of(bad(True), -3.0)[0] is None and side_of(bad(False), -3.0)[0] == "short" and "open it first" in side_of(bad(None), -3.0)[1]
     P = lambda pc, fo=True: {"high": 110.0, "low": 90.0, "close": 100.0, "pc": pc, "cr": 50.0, "fo": fo}
     R = lambda s, sd: {"sym": s, "side": sd, "points": 4, "why": ["reason"]}
     px = {"SOLARINDS": P(3.0), "DIXON": P(1.0), "SBICARD": P(-1.0), "THIN": P(-2.0, False), "YES": P(0.0)}
@@ -219,6 +253,10 @@ def check():
     assert "TINY" not in m and "NOBODY" not in m and "No proven edge" in m, m
     m2 = plan(([R("SOLARINDS", "short")], []), g, {}, px, d, d + timedelta(1))           # good news against a short lean: no side
     assert "🔴 SHORT" not in m2 and "says the opposite" in m2, m2
+    q = {**g["SOLARINDS"][0], "text": "NSE asked about a news report: fraud"}
+    assert "news report: fraud" in plan(([], []), {"SOLARINDS": [g["SOLARINDS"][0], q]}, {}, px, d, d)
+    hack = lambda v: {"SOLARINDS": [{**g["SOLARINDS"][0], "mood": "🔴", "rank": 0, "mild": v}]}
+    assert "🟢 LONG" in plan(([R("SOLARINDS", "long")], []), hack(True), {}, px, d, d) and "says the opposite" in plan(([R("SOLARINDS", "long")], []), hack(False), {}, px, d, d)
     many = {f"S{k}": [{**g["SOLARINDS"][0], "text": "x" * 200}] for k in range(60)}
     assert len(re.sub(r"<[^>]+>", "", plan(([], []), many, {}, {s: P(2.0) for s in many}, d, d))) < 4096
     assert plan(([], []), {}, {}, {}, d, d) is None and "A &amp; B" in line(g["TINY"][0])

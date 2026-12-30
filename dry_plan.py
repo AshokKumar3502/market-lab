@@ -1,12 +1,6 @@
-# Trial branch only: prints the messages, never sends (no Telegram keys here either).
-import json, re, html
-from hosting import telegram as T, news as N, tomorrow as W
-got = {}
-keep = W.lists
-def lists(d):
-    got["l"] = keep(d); return got["l"]
-W.lists = lists
-T.setup = lambda *a: ("dry", "dry")
-T.api = lambda *a, **k: print("PARSED LENGTH", len(html.unescape(re.sub(r"<[^>]+>", "", k["text"]))), "\n" + k["text"])
-N.main()
-print("ROWS", json.dumps(got.get("l"), default=str))
+# Trial branch only: can GitHub open the filing? Sends nothing.
+import runpy, sys
+from hosting import news as N
+L = "https://nsearchives.nseindia.in/corporate/"
+print("NAUKRI mild:", N.mild({"link": L + "NAUKRI2_29122026001107_IEILReg30_Cyber_Attack.pdf"}), "| ASTRON mild:", N.mild({"link": L + "ASTRON_29122026133002_Intimation.pdf"}))
+N.check()
